@@ -87,15 +87,7 @@ fn form_encode(s: &str) -> String {
     out
 }
 
-fn truthy(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|x| x != 0.0 && !x.is_nan()),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(_) => true,
-    }
-}
+use js::truthy;
 
 /// Returns `Err` only for Cancel; every other failure is an `ok: false` result.
 pub async fn resolve_modrinth_jar(slug: &str, game_versions: &[String], loaders: &[String], cache_dir: &Path) -> Result<JarResult, NetError> {

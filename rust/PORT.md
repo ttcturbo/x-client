@@ -34,6 +34,11 @@ node rust/parity/live-modrinth.cjs                # real Modrinth: byte-identica
 | resourcePacks | ✅ done | ~37,000 random cases, 7 seeds: options.txt edits, pack.mcmeta zips of every shape |
 | httpGet | ✅ done | 5 seeds of random call sequences against the mock server (timeouts, cuts, redirects, Cancel, offline counter); requests identical |
 | modrinthJar | ✅ done | 4 seeds × 500 cases against a fake Modrinth + cache fixtures; live Modrinth gives byte-identical jars |
+| optionsVault | ✅ done | 5 seeds × 2250 cases: odd line endings, BOM, numeric/`__proto__` keys, broken vaults, options.txt as a folder |
+| launcherStore | ✅ done | 5 seeds × 600 cases: state files of every JSON shape, odd `activeProfileId` values |
+| playtime | ✅ done | 5 seeds × 300 scripts on a fake clock: sessions, checkpoints, crash recovery of an orphaned session |
+| modOps | ✅ done | 3 seeds × 500 scripts: pending queue (incl. ops that stay stuck), blocklist + its mtime cache |
+| incompatibleMods | ✅ done | 5 seeds × 1000 generated Fabric crash logs; `coverage.cjs` confirms install/update fixes, merged reasons and locked jars all occur |
 | GPUI shell | 🟡 proof of concept | Window opens and draws; button calls the core over the network runtime (`--smoke`) |
 
 ### Bugs the harness found in the shipping Electron app (fixed in Node too)
@@ -47,14 +52,26 @@ node rust/parity/live-modrinth.cjs                # real Modrinth: byte-identica
 3. **One dropped connection could count as two failures** (req + res error), tripping
    "Modrinth offline" after a single bad download, and mid-body timeouts were reported as
    generic errors instead of `ETIMEDOUT`. Each request now settles once, with the right reason.
+4. **The incompatible-mods screen could show half an emoji** where the log excerpt is cut at
+   2200 characters. The cut now keeps whole characters.
+
+### Known, deliberate differences
+
+Files X Client writes itself, in shapes it never writes, aren't fuzzed: a playtime.json whose
+`profiles` is an array or whose rows aren't objects, a profile named `__proto__`. Node does
+odd things there (writes into `Object.prototype`); the Rust port starts a fresh row instead.
+
+### Checking the checks
+
+`node rust/parity/coverage.cjs` counts which paths the random cases actually reach, so a PASS
+can't come from every case taking the boring branch.
 
 ## Order
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next (no internal deps):** optionsVault, launcherStore, playtime, modOps, incompatibleMods,
-modSanitize (zip), elytraBake, totemTexture, xTotem, hudBridgeInject, videoModBridge,
-capeGallery, appearance, psHost, privacy
+**Next (no internal deps):** modSanitize (zip), elytraBake, totemTexture, xTotem,
+hudBridgeInject, videoModBridge, capeGallery, appearance, psHost, privacy
 
 **Then:** modMigrate, modDownload, perfMods, gameFont, discs, modpacks, servers (NBT:
 `prismarine-nbt`), javaRuntime, performance, winFocus, winInput, stallWatch, shaders,

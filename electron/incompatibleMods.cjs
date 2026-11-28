@@ -148,7 +148,9 @@ function parseIncompatibleMods(...chunks) {
   );
   const detail = (idx >= 0 ? lines.slice(Math.max(0, idx - 1), idx + 24) : lines.slice(-24))
     .join('\n')
-    .slice(0, 2200);
+    .slice(0, 2200)
+    // Don't leave half of an emoji (a lone surrogate) at the cut.
+    .replace(/[\uD800-\uDBFF]$/, '');
 
   const missing = fixes.length > 0;
   const outdated = fixes.some((f) => f.kind === 'update');

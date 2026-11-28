@@ -213,12 +213,13 @@ fn write_json(out: &mut String, v: &Value, indent: usize, depth: usize) {
                 return;
             }
             out.push('{');
-            for (i, (key, item)) in map.iter().enumerate() {
+            for (i, key) in object_keys(map).into_iter().enumerate() {
+                let item = &map[key.as_str()];
                 if i > 0 {
                     out.push(',');
                 }
                 newline(out, depth + 1);
-                write_json_string(out, key);
+                write_json_string(out, &key);
                 out.push(':');
                 if indent > 0 {
                     out.push(' ');
@@ -247,6 +248,157 @@ fn write_json_string(out: &mut String, s: &str) {
         }
     }
     out.push('"');
+}
+
+/// Whether `key` is an array index ("0", "42"; not "01" or "-1"). JS lists those first.
+fn is_array_index(key: &str) -> bool {
+    !key.is_empty()
+        && key.bytes().all(|b| b.is_ascii_digit())
+        && (key == "0" || !key.starts_with('0'))
+        && key.parse::<u64>().is_ok_and(|n| n < u64::from(u32::MAX))
+}
+
+/// `Object.keys(obj)` order: integer-like keys ascending, then the rest in insertion order.
+pub fn object_keys(map: &serde_json::Map<String, Value>) -> Vec<String> {
+    let mut index: Vec<&String> = map.keys().filter(|k| is_array_index(k)).collect();
+    index.sort_by_key(|k| k.parse::<u64>().unwrap());
+    index
+        .into_iter()
+        .chain(map.keys().filter(|k| !is_array_index(k)))
+        .cloned()
+        .collect()
+}
+
+/// JS truthiness. `None` is `undefined`.
+pub fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|x| x != 0.0 && !x.is_nan()),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
+    }
+}
+
+/// `String(v || '')`
+pub fn or_empty(v: Option<&Value>) -> String {
+    if truthy(v) { to_string(v.unwrap()) } else { String::new() }
+}
+
+/// `${v}` in a template string: like `String(v)`, and `undefined` for a missing value.
+pub fn template(v: Option<&Value>) -> String {
+    v.map_or_else(|| "undefined".into(), to_string)
+}
+
+/// `str.length`: UTF-16 code units, so an emoji counts as 2.
+pub fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// `str.slice(0, n)` in UTF-16 units, never splitting a character in two.
+pub fn utf16_prefix(s: &str, n: usize) -> &str {
+    let mut units = 0;
+    for (i, c) in s.char_indices() {
+        units += c.len_utf16();
+        if units > n {
+            return &s[..i];
+        }
+    }
+    s
+}
+
+/// `text.split(/\r?\n/)`: a `\r` is only removed when a `\n` follows it, so a stray `\r`
+/// at the very end stays part of the last line.
+pub fn split_crlf(text: &str) -> Vec<&str> {
+    let mut parts: Vec<&str> = text.split('\n').collect();
+    let last = parts.len() - 1;
+    for p in &mut parts[..last] {
+        *p = p.strip_suffix('\r').unwrap_or(p);
+    }
+    parts
+}
+
+/// JS `\s` as a class body.
+const JS_WS: &str = r"\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}";
+
+/// Compile a JavaScript regex (no `u` flag) with JS meaning in Rust's engine: `\d` is ASCII,
+/// `\s` is JS whitespace, `.` stops at all four line terminators, and `/i` folds ASCII letters
+/// only (Rust's Unicode folding would also match `ſ` for `s` and the Kelvin sign for `k`).
+/// Both engines pick the same leftmost-first match, so captures line up.
+pub fn regex(pattern: &str, ignore_case: bool) -> regex::Regex {
+    let mut out = String::new();
+    let mut in_class = false;
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                let e = chars.next().expect("dangling escape");
+                match (e, in_class) {
+                    ('d', false) => out.push_str("[0-9]"),
+                    ('d', true) => out.push_str("0-9"),
+                    ('s', false) => out.push_str(&format!("[{JS_WS}]")),
+                    ('s', true) => out.push_str(JS_WS),
+                    ('S', false) => out.push_str(&format!("[^{JS_WS}]")),
+                    ('D' | 'S' | 'w' | 'W' | 'b' | 'B', _) => panic!("\\{e} not supported by js::regex"),
+                    _ => {
+                        out.push('\\');
+                        out.push(e);
+                    }
+                }
+            }
+            '[' if !in_class => {
+                in_class = true;
+                out.push('[');
+                if chars.peek() == Some(&'^') {
+                    out.push(chars.next().unwrap());
+                }
+            }
+            ']' if in_class => {
+                in_class = false;
+                out.push(']');
+            }
+            '.' if !in_class => out.push_str(r"[^\n\r\u{2028}\u{2029}]"),
+            c if ignore_case && c.is_ascii_alphabetic() => {
+                let (lo, up) = (c.to_ascii_lowercase(), c.to_ascii_uppercase());
+                if in_class {
+                    out.push(lo);
+                    out.push(up);
+                } else {
+                    out.push_str(&format!("[{lo}{up}]"));
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    regex::Regex::new(&out).unwrap_or_else(|e| panic!("bad regex {pattern}: {e}"))
+}
+
+/// `str.replace(/re/g, ...)` semantics for a whitespace run: JS `\s+` → `with`.
+pub fn collapse_ws(s: &str, with: &str) -> String {
+    let mut out = String::new();
+    let mut in_ws = false;
+    for c in s.chars() {
+        if is_js_whitespace(c) {
+            if !in_ws {
+                out.push_str(with);
+            }
+            in_ws = true;
+        } else {
+            out.push(c);
+            in_ws = false;
+        }
+    }
+    out
+}
+
+/// `s.charAt(0).toUpperCase() + s.slice(1)`. A character outside the BMP is left alone,
+/// since `charAt(0)` only sees half of it.
+pub fn capitalize_first(s: &str) -> String {
+    let mut it = s.chars();
+    match it.next() {
+        Some(c) if c.len_utf16() == 1 => c.to_uppercase().chain(it).collect(),
+        _ => s.to_string(),
+    }
 }
 
 /// Node's `path.win32.basename(p)`.

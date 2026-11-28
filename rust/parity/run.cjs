@@ -76,6 +76,15 @@ function canonical(v) {
 
 async function checkModule(file, exe) {
   const spec = require(path.join(__dirname, 'cases', file));
+  try {
+    spec.before?.();
+    return await checkModuleInner(spec, exe);
+  } finally {
+    spec.after?.();
+  }
+}
+
+async function checkModuleInner(spec, exe) {
   const server = spec.mock ? await startMockServer(spec.mock) : null;
   const host = server?.base || '';
   if (server) process.env.XCLIENT_MODRINTH_API = host;
@@ -109,8 +118,10 @@ async function checkModule(file, exe) {
     // Paths differ between the two runs only by the node/rust folder name.
     const norm = (v) =>
       JSON.stringify(canonical(v)).split(escapeForJson(nodeDir)).join('$DIR').split(escapeForJson(rustDir)).join('$DIR');
-    const a = norm(nodeResults[i]);
-    const b = norm(rustResults[i]);
+    // Optional per-module cleanup of text that legitimately differs (OS error wording).
+    const clean = spec.normalize || ((v) => v);
+    const a = norm(clean(nodeResults[i]));
+    const b = norm(clean(rustResults[i]));
     let fsA = '';
     let fsB = '';
     if (c.fixture) {
