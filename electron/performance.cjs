@@ -39,6 +39,10 @@ function clientJvmArgs() {
     '-XX:SurvivorRatio=32',
     '-XX:MaxTenuringThreshold=1',
     '-XX:ReservedCodeCacheSize=400M',
+    // Loading Fabric + mods grows class metadata past the default ~21 MB trigger again and again:
+    // gc.log showed 13 forced "Metadata GC Threshold" collections (up to 76 ms) in the first 25 s.
+    // This is the trigger point, not a cap; metaspace still grows past it normally.
+    '-XX:MetaspaceSize=512M',
   ];
 }
 
@@ -80,6 +84,8 @@ const DEFAULTS = {
   // default is Above Normal (see boostGamePriority) and High stays opt-in.
   highPriority: false,
   minimizeLauncher: true,
+  // Pin X Client to the least-busy core at lowest priority while you play (see pinLauncherToQuietCores).
+  pinLauncher: true,
 };
 
 let settings = { ...DEFAULTS };
@@ -532,7 +538,117 @@ function restoreLauncherWindows() {
   return true;
 }
 
+/*
+ * Launcher pinning, same idea and defaults as Bunny Launcher ("Launcher only. Picks the
+ * least-busy cores", cores 1, priority Lowest): once Minecraft has loaded, every X Client
+ * process moves to the least-busy CPU core at the lowest priority, so the launcher never
+ * competes with the game for a core. Undone when the game closes, when a new launch starts
+ * (a game spawned by a pinned launcher would inherit the one-core limit), and while the
+ * launcher window has focus (a starved window is what used to show "Not Responding").
+ */
+const PIN_CORES = 1;
+let pinned = null; // { mask, cores }
+const pinFocusHooked = new WeakSet();
+let pinFocused = false;
+
+const sumTimes = (t) => t.user + t.nice + t.sys + t.idle + t.irq;
+
+/** Busy fraction of each logical CPU over `ms`, like Bunny's CPU sampling. */
+function sampleCpuBusy(ms = 750) {
+  const a = os.cpus();
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      const b = os.cpus();
+      resolve(
+        b.map((c, i) => {
+          const total = sumTimes(c.times) - sumTimes(a[i].times);
+          const idle = c.times.idle - a[i].times.idle;
+          return total > 0 ? 1 - idle / total : 0;
+        }),
+      );
+    }, ms);
+  });
+}
+
+function launcherPids(app) {
+  try {
+    return [...new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)])].filter(Boolean);
+  } catch {
+    return [process.pid];
+  }
+}
+
+/** Set affinity mask and priority class on our own processes. Resolves when Windows is done. */
+function setLauncherCpu(app, mask, priorityClass) {
+  if (process.platform !== 'win32') return Promise.resolve(false);
+  const pids = launcherPids(app).join(',');
+  const script =
+    `foreach ($id in @(${pids})) { try { $p = Get-Process -Id $id -ErrorAction Stop; ` +
+    `$p.ProcessorAffinity = [IntPtr]${mask}; $p.PriorityClass = '${priorityClass}' } catch {} }`;
+  return new Promise((resolve) => {
+    try {
+      const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      child.on('exit', () => resolve(true));
+      child.on('error', () => resolve(false));
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+const allCoresMask = () => {
+  const n = Math.min(os.cpus().length || 1, 63);
+  return 2 ** n - 1;
+};
+
+function hookPinFocus(app) {
+  for (const win of getMainWindows()) {
+    if (win.isDestroyed() || pinFocusHooked.has(win)) continue;
+    pinFocusHooked.add(win);
+    win.on('focus', () => {
+      pinFocused = true;
+      if (pinned) void setLauncherCpu(app, allCoresMask(), 'Normal');
+    });
+    win.on('blur', () => {
+      pinFocused = false;
+      if (pinned) void setLauncherCpu(app, pinned.mask, 'Idle');
+    });
+  }
+}
+
+/** Call once Minecraft has finished loading. Returns the chosen core numbers, or null. */
+async function pinLauncherToQuietCores(app) {
+  if (process.platform !== 'win32' || settings.enabled === false || settings.pinLauncher === false) return null;
+  const count = os.cpus().length || 0;
+  if (count < 4) return null;
+  const busy = await sampleCpuBusy();
+  const cores = busy
+    .map((b, i) => [b, i])
+    .sort((x, y) => x[0] - y[0])
+    .slice(0, PIN_CORES)
+    .map(([, i]) => i)
+    .sort((x, y) => x - y);
+  const mask = cores.reduce((m, i) => m + 2 ** i, 0);
+  pinned = { mask, cores };
+  hookPinFocus(app);
+  if (!pinFocused) await setLauncherCpu(app, mask, 'Idle');
+  return cores;
+}
+
+/** Back to every core at Normal. Awaited before launching so the game doesn't inherit the pin. */
+async function unpinLauncher(app) {
+  if (!pinned) return false;
+  pinned = null;
+  await setLauncherCpu(app, allCoresMask(), 'Normal');
+  return true;
+}
+
 module.exports = {
+  pinLauncherToQuietCores,
+  unpinLauncher,
   clientJvmArgs,
   loadSettings,
   saveSettings,

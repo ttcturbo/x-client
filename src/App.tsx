@@ -5,8 +5,10 @@ import { PlayHub } from './components/PlayHub';
 import { TitleBar } from './components/TitleBar';
 import { XLoadingOverlay } from './components/XLoadingOverlay';
 import { JavaDownloadModal } from './components/JavaDownloadModal';
+import { StatusBar } from './components/StatusBar';
+import { ViewErrorBoundary } from './components/ViewErrorBoundary';
 import { useLibrary } from './hooks/useLibrary';
-import { formatPlaytime, usePlaytime } from './hooks/usePlaytime';
+import { isSameMod } from './lib/modMatch';
 import { applyAppearance, applyUiScale, loadAppearance, UI_SCALE_KEY, ACCENT_COLOR_KEY, ACCENT_MODE_KEY, MILITARY_TIME_KEY } from './appearance';
 import type { CatalogMod } from './data/curatedMods';
 import type { IncompatibleModsInfo, JavaInstallProgress, ModVersionCheck, ModVersionRow, MsProfile, RunningGame } from './types/xclient';
@@ -46,6 +48,8 @@ const ShadersView = lazy(() =>
 const AboutView = lazy(() =>
   import('./components/AboutView').then((m) => ({ default: m.AboutView })),
 );
+
+const BOOT_ANIM_MS = 900;
 
 const TITLES: Record<NavId, string> = {
   play: 'Play',
@@ -100,6 +104,9 @@ export default function App() {
   const [launchOverlayHidden, setLaunchOverlayHidden] = useState(false);
   const [gameRunning, setGameRunning] = useState(false);
   const [games, setGames] = useState<RunningGame[]>([]);
+  // gameRunning follows the last game-state event; games lists every open instance. With several
+  // accounts in game they can disagree, so anything that means "is Minecraft open" uses this.
+  const anyGameRunning = gameRunning || games.length > 0;
   const [status, setStatus] = useState('Ready');
   const [account, setAccount] = useState<MsProfile | null>(null);
   const [accounts, setAccounts] = useState<MsProfile[]>([]);
@@ -109,7 +116,6 @@ export default function App() {
   const [bootVisible, setBootVisible] = useState(true);
   const [bootFading, setBootFading] = useState(false);
   const [uiRevealed, setUiRevealed] = useState(false);
-  const [bootProgress, setBootProgress] = useState(0);
   const [javaPrompt, setJavaPrompt] = useState<{
     major: number;
     label: string;
@@ -120,6 +126,10 @@ export default function App() {
   const [javaError, setJavaError] = useState<string | null>(null);
   const [playAfterJava, setPlayAfterJava] = useState(false);
   const pendingJoinRef = useRef<{ serverAddress?: string; serverName?: string } | null>(null);
+  // Set from the first click on Play until the launch settles, so a double click can't start two games.
+  const launchBusyRef = useRef(false);
+  const previewFrameRef = useRef(0);
+  const cancelPreviewRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     // #app-scale mounts after boot: re-apply so inline transform/box match prefs.
@@ -180,8 +190,6 @@ export default function App() {
       });
   }, []);
 
-  const playtime = usePlaytime(profile.id, gameRunning);
-
   // Changing the Minecraft version on a profile with mods: offer to bring the mods along.
   // Playtime is stored per profile, so it carries over to the new version untouched.
   type ProfilePatch = Parameters<typeof setProfile>[0];
@@ -218,9 +226,34 @@ export default function App() {
       )
       .catch((err) =>
         setVersionSwitch((cur) =>
-          cur ? { ...cur, check: { ok: false, message: err instanceof Error ? err.message : String(err), mods: [] } } : cur,
+          cur && cur.patch.mcVersion === nextVersion
+            ? { ...cur, check: { ok: false, message: err instanceof Error ? err.message : String(err), mods: [] } }
+            : cur,
         ),
       );
+  };
+
+  /**
+   * Download the new build of each mod and point the library at it. Used by the version switch,
+   * a single update and Update all, so all three follow the same rules. Profiles share library
+   * items: the old jar is kept while another profile on a different version still owns the mod
+   * (its next launch re-points it, and that saves a re-download). The library change itself
+   * triggers the debounced sync to the game folder.
+   */
+  const migrateMods = async (rows: ModVersionRow[], to: string) => {
+    const api = window.xclient;
+    if (!rows.length || !api?.migrateModsToVersion) return { updated: [], failed: [] as Array<{ message?: string }> };
+    const byId = new Map(library.map((i) => [i.id, i]));
+    const keepPaths = rows
+      .filter((r) => profiles.some((p) => p.id !== profile.id && p.mcVersion !== to && p.ownedIds.includes(r.id)))
+      .map((r) => byId.get(r.id)?.filePath)
+      .filter((p): p is string => Boolean(p));
+    const result = await api.migrateModsToVersion({
+      keepPaths,
+      mods: rows.map((r) => ({ ...r, fromPath: byId.get(r.id)?.filePath })),
+    });
+    updateItemFiles(result.updated.map((u) => ({ id: u.id, filePath: u.filePath, fileName: u.fileName, version: to })));
+    return result;
   };
 
   const finishVersionSwitch = async (updateMods: boolean) => {
@@ -232,20 +265,7 @@ export default function App() {
       const missing = vs.check.mods.filter((m) => m.status === 'missing');
       setVersionSwitch({ ...vs, busy: true, note: `Downloading ${updates.length} mod${updates.length === 1 ? '' : 's'} for ${to}…` });
       try {
-        const byId = new Map(launchLibrary.map((i) => [i.id, i]));
-        // Profiles share library items. Keep the old jar when another profile on a different version still owns
-        // the mod: at its next launch X Client re-points it at a build for its own version, and this saves a re-download.
-        const keepPaths = updates
-          .filter((m) => profiles.some((p) => p.id !== profile.id && p.mcVersion !== to && p.ownedIds.includes(m.id)))
-          .map((m) => byId.get(m.id)?.filePath)
-          .filter((p): p is string => Boolean(p));
-        const result = updates.length
-          ? await window.xclient.migrateModsToVersion({
-              keepPaths,
-              mods: updates.map((m) => ({ ...m, fromPath: byId.get(m.id)?.filePath })),
-            })
-          : { ok: true, updated: [], failed: [], message: '' };
-        updateItemFiles(result.updated.map((u) => ({ id: u.id, filePath: u.filePath, fileName: u.fileName, version: to })));
+        const result = await migrateMods(updates, to);
         for (const m of missing) setEnabled(m.id, false);
         setProfile(vs.patch);
         const parts = [
@@ -276,11 +296,13 @@ export default function App() {
     [library],
   );
   // Re-check only when a mod's file or the profile's version changes, not on enable/disable.
-  const modUpdateKey = `${profile.mcVersion}/${profile.loader}|${libraryMods
-    .map((i) => `${i.id}:${i.filePath || i.fileName || ''}`)
-    .join('|')}`;
+  // The effect keys on that signature and reads the current list through a ref.
+  const libraryModsRef = useRef(libraryMods);
+  libraryModsRef.current = libraryMods;
+  const modFilesKey = libraryMods.map((i) => JSON.stringify([i.id, i.filePath || i.fileName || ''])).join(',');
   useEffect(() => {
     const api = window.xclient;
+    const libraryMods = libraryModsRef.current;
     if (!api?.checkModsForVersion || !libraryMods.length) {
       setModUpdates({});
       setModUpdateCheck('idle');
@@ -310,23 +332,15 @@ export default function App() {
       live = false;
       window.clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modUpdateKey]);
+  }, [modFilesKey, profile.mcVersion, profile.loader]);
 
   const updateMod = async (id: string) => {
     const row = modUpdates[id];
-    const item = library.find((i) => i.id === id);
     if (!row || row.status !== 'update' || !window.xclient?.migrateModsToVersion) return;
+    if (updatingMods.has(id)) return;
     setUpdatingMods((s) => new Set(s).add(id));
     try {
-      const to = profile.mcVersion;
-      // Keep the old jar while another profile on a different version still uses it.
-      const keepPaths =
-        item?.filePath && profiles.some((p) => p.id !== profile.id && p.mcVersion !== to && p.ownedIds.includes(id))
-          ? [item.filePath]
-          : [];
-      const result = await window.xclient.migrateModsToVersion({ keepPaths, mods: [{ ...row, fromPath: item?.filePath }] });
-      updateItemFiles(result.updated.map((u) => ({ id: u.id, filePath: u.filePath, fileName: u.fileName, version: to })));
+      const result = await migrateMods([row], profile.mcVersion);
       setStatus(
         result.updated.length
           ? `Updated ${row.title} to ${row.toVersion || row.toFile}`
@@ -352,23 +366,12 @@ export default function App() {
     [modUpdates],
   );
   const updateAll = async () => {
-    if (!pendingUpdates.length || !window.xclient?.migrateModsToVersion) return;
+    if (!pendingUpdates.length || updatingMods.size > 0 || !window.xclient?.migrateModsToVersion) return;
     const ids = pendingUpdates.map((r) => r.id);
     setUpdatingMods((s) => new Set([...s, ...ids]));
     setStatus(`Updating ${ids.length} item${ids.length === 1 ? '' : 's'} for ${profile.mcVersion}…`);
     try {
-      const to = profile.mcVersion;
-      const byId = new Map(library.map((i) => [i.id, i]));
-      const keepPaths = pendingUpdates
-        .filter((r) => profiles.some((p) => p.id !== profile.id && p.mcVersion !== to && p.ownedIds.includes(r.id)))
-        .map((r) => byId.get(r.id)?.filePath)
-        .filter((p): p is string => Boolean(p));
-      const result = await window.xclient.migrateModsToVersion({
-        keepPaths,
-        mods: pendingUpdates.map((r) => ({ ...r, fromPath: byId.get(r.id)?.filePath })),
-      });
-      updateItemFiles(result.updated.map((u) => ({ id: u.id, filePath: u.filePath, fileName: u.fileName, version: to })));
-      window.setTimeout(() => syncLibraryToGame(), 400);
+      const result = await migrateMods(pendingUpdates, profile.mcVersion);
       setStatus(
         `Updated ${result.updated.length} of ${ids.length}` +
           (result.failed.length ? ` · ${result.failed.length} failed` : ''),
@@ -404,38 +407,16 @@ export default function App() {
     return api.onAppUpdate((s) => setAppUpdate(s));
   }, []);
 
+  // The boot bar animates inside XLoadingOverlay (creep below); App only needs to know when it's done.
   useEffect(() => {
-    const duration = 900;
-    const started = performance.now();
-    let frame = 0;
-    let lastPct = -1;
-
-    const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
-
-    const step = (now: number) => {
-      const t = Math.min(1, (now - started) / duration);
-      const next = easeOutCubic(t) * 92;
-      // Throttle React updates: rAF every frame was re-rendering the whole tree
-      if (Math.abs(next - lastPct) >= 0.4 || t >= 1) {
-        lastPct = next;
-        setBootProgress(next);
-      }
-      if (t < 1) {
-        frame = requestAnimationFrame(step);
-      } else {
-        setBootAnimDone(true);
-      }
-    };
-
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    const timer = window.setTimeout(() => setBootAnimDone(true), BOOT_ANIM_MS);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
     if (!bootComplete) return;
 
     // Reveal UI under the overlay, then crossfade out
-    setBootProgress(100);
     setUiRevealed(true);
 
     const fadeStart = window.setTimeout(() => setBootFading(true), 120);
@@ -465,8 +446,8 @@ export default function App() {
         setAccount(info?.profile ?? null);
         setAccounts(info?.accounts ?? []);
         if (!info?.signedIn) setStatus('Sign in with Microsoft to play');
-      } catch {
-        /* ignore */
+      } catch (err) {
+        console.warn('[X Client] Loading the signed-in account failed:', err);
       } finally {
         if (!cancelled) setSessionReady(true);
       }
@@ -531,18 +512,18 @@ export default function App() {
         profileName: profile.name,
         mcVersion: profile.mcVersion,
         loader: profile.loader,
-        inGame: gameRunning,
+        inGame: anyGameRunning,
       });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [uiRevealed, profile.id, profile.name, profile.mcVersion, profile.loader, gameRunning]);
+  }, [uiRevealed, profile.id, profile.name, profile.mcVersion, profile.loader, anyGameRunning]);
 
   // Keep the Right Shift mod menu in sync, after UI is up so init can finish
   useEffect(() => {
     if (!uiRevealed || !window.xclient?.pushModMenuState) return;
     const timer = window.setTimeout(() => {
       void window.xclient?.pushModMenuState?.({
-        gameRunning,
+        gameRunning: anyGameRunning,
         mods: launchLibrary
           .filter((i) => i.kind === 'mod')
           .map((i) => ({
@@ -556,7 +537,7 @@ export default function App() {
       });
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [uiRevealed, launchLibrary, gameRunning]);
+  }, [uiRevealed, launchLibrary, anyGameRunning]);
 
   useEffect(() => {
     if (!window.xclient?.onModMenuToggleMod) return;
@@ -608,7 +589,7 @@ export default function App() {
           }
           window.xclient?.replyModMenu?.(payload.reply, {
             ok: true,
-            message: gameRunning
+            message: anyGameRunning
               ? `${addon.title} added. Restart Minecraft to use it.`
               : result.message || `${addon.title} added to your library.`,
           });
@@ -620,7 +601,7 @@ export default function App() {
         }
       })();
     });
-  }, [installMod, profile.mcVersion, profile.loader, gameRunning]);
+  }, [installMod, profile.mcVersion, profile.loader, anyGameRunning]);
 
   const applyAccountResult = (result: {
     profile?: MsProfile | null;
@@ -645,7 +626,7 @@ export default function App() {
   const accountPlaying = window.xclient?.listGames ? isPlaying(account?.uuid) : gameRunning;
 
   /** Play as another saved account, alongside any game that's already open. */
-  const handlePlayAccount = (uuid: string) => runLaunch(null, { accountId: uuid });
+  const handlePlayAccount = (uuid: string) => withLaunchLock(() => runLaunch(null, { accountId: uuid }));
 
   const handleLogin = async () => {
     if (!window.xclient?.loginMicrosoft) {
@@ -708,8 +689,7 @@ export default function App() {
         setStatus(result.message || `Could not install ${mod.title}`);
         return;
       }
-      const missing = (result as { missingDeps?: Array<{ projectId?: string; title?: string }> })
-        ?.missingDeps;
+      const missing = result.missingDeps;
       if (missing?.length) {
         setStatus(result?.message || `Installed ${mod.title}, but some dependencies failed`);
         setIncompatible({
@@ -769,10 +749,9 @@ export default function App() {
         );
       }
       if (result.ok || (result.installed?.length || 0) > 0) {
+        // No manual sync here: the new library rows trigger the debounced sync effect below.
         setIncompatible(null);
         setStatus(result.message || 'Missing mods installed');
-        // After React commits the library rows installMod just updated, or the sync would copy the old jars back.
-        window.setTimeout(() => syncLibraryToGame(), 400);
       } else {
         setStatus(result.message || 'Could not install missing mods');
       }
@@ -818,23 +797,6 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [launchLibrary, profile.mcVersion, profile.loader, launching, syncLibraryToGame]);
 
-  // Soft climb so the bar never sits still between IPC milestones
-  useEffect(() => {
-    if (!launching) return;
-    const started = performance.now();
-    let frame = 0;
-    const tick = (now: number) => {
-      const elapsed = now - started;
-      // Ease toward ~85% over ~12s if backend is quiet
-      const soft = Math.min(85, 8 + (elapsed / 12000) * 77);
-      // Only commit visible steps: a new value every frame re-rendered the whole App at 60fps.
-      setLaunchProgress((prev) => (prev >= 95 || soft - prev < 0.5 ? prev : soft));
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [launching]);
-
   const runLaunch = async (
     join?: { serverAddress?: string; serverName?: string } | null,
     { accountId }: { accountId?: string } = {},
@@ -865,22 +827,30 @@ export default function App() {
     setPage('logs');
 
     if (!window.xclient?.launchMinecraft) {
+      // Browser preview only. Kept in a ref so Cancel can stop it before it "starts" the game.
       const started = performance.now();
-      const animate = (now: number) => {
-        const t = Math.min(1, (now - started) / 900);
-        setLaunchProgress(Math.round(t * 100));
-        if (t < 1) {
-          requestAnimationFrame(animate);
-          return;
-        }
-        setLaunching(false);
-        setGameRunning(true);
-        setStatus('Game running (browser preview)');
-      };
-      requestAnimationFrame(animate);
+      await new Promise<void>((resolve) => {
+        const animate = (now: number) => {
+          const t = Math.min(1, (now - started) / 900);
+          setLaunchProgress(Math.round(t * 100));
+          if (t < 1) {
+            previewFrameRef.current = requestAnimationFrame(animate);
+            return;
+          }
+          previewFrameRef.current = 0;
+          setLaunching(false);
+          setGameRunning(true);
+          setStatus('Game running (browser preview)');
+          resolve();
+        };
+        previewFrameRef.current = requestAnimationFrame(animate);
+        cancelPreviewRef.current = resolve;
+      });
+      cancelPreviewRef.current = null;
       return;
     }
 
+    let started = false;
     try {
       const result = await window.xclient.launchMinecraft({
         profileId: profile.id,
@@ -932,6 +902,7 @@ export default function App() {
         setJavaError(null);
         setJavaProgress(null);
       } else if (result.ok) {
+        started = true;
         setLaunchProgress(100);
         setLaunchLabel('Minecraft started');
         setGameRunning(true);
@@ -950,15 +921,19 @@ export default function App() {
       setStatus(err instanceof Error ? err.message : 'Failed to launch Minecraft');
       void window.xclient.isGameRunning().then((r) => setGameRunning(r.running));
     } finally {
+      // Let "Minecraft started" at 100% show for a moment before the overlay goes away.
+      // The next launch resets the bar and label itself.
+      if (started) await new Promise((r) => window.setTimeout(r, 600));
       setLaunching(false);
-      setLaunchProgress(0);
-      setLaunchLabel('Launching Minecraft…');
     }
   };
 
   const handleCancelLaunch = async () => {
     setStatus('Cancelling launch…');
     if (!window.xclient?.cancelLaunch) {
+      cancelAnimationFrame(previewFrameRef.current);
+      previewFrameRef.current = 0;
+      cancelPreviewRef.current?.();
       setLaunching(false);
       setGameRunning(false);
       setStatus('Launch cancelled');
@@ -975,7 +950,21 @@ export default function App() {
     setCrashed(false);
   };
 
-  const handlePlay = async (join?: { serverAddress?: string; serverName?: string }) => {
+  /** Run one launch at a time. Play awaits a Java check before `launching` flips, so state alone can't stop a double click. */
+  const withLaunchLock = async (fn: () => Promise<void>) => {
+    if (launchBusyRef.current) return;
+    launchBusyRef.current = true;
+    try {
+      await fn();
+    } finally {
+      launchBusyRef.current = false;
+    }
+  };
+
+  const handlePlay = (join?: { serverAddress?: string; serverName?: string }) =>
+    withLaunchLock(() => playWithJavaCheck(join));
+
+  const playWithJavaCheck = async (join?: { serverAddress?: string; serverName?: string }) => {
     if (window.xclient && !account) {
       setStatus('Sign in with Microsoft before playing');
       void handleLogin();
@@ -1007,7 +996,7 @@ export default function App() {
   };
 
   const handleJavaDownloadConfirm = async () => {
-    if (!javaPrompt || !window.xclient?.installJava) return;
+    if (!javaPrompt || javaInstalling || !window.xclient?.installJava) return;
     setJavaInstalling(true);
     setJavaError(null);
     setJavaProgress({ phase: 'resolve', percent: 0, message: `Looking up ${javaPrompt.label}…` });
@@ -1024,7 +1013,7 @@ export default function App() {
       setJavaProgress(null);
       if (playAfterJava) {
         setPlayAfterJava(false);
-        await runLaunch();
+        await withLaunchLock(() => runLaunch());
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Java download failed';
@@ -1072,6 +1061,21 @@ export default function App() {
     }
   };
 
+  /** Shared by every list with a remove button, so they all report the same way. */
+  const removeItem = (id: string, fallback: string) => {
+    uninstall(id)
+      .then((result) => setStatus(result?.message || fallback))
+      .catch((err) => setStatus(err instanceof Error ? err.message : `Could not remove: ${String(err)}`));
+  };
+
+  /** Shared enable/disable handler. Reads the state before the flip to say which way it went. */
+  const toggleItem = (id: string, noun: string) => {
+    const item = library.find((i) => i.id === id);
+    const turningOn = item?.enabled === false;
+    toggleEnabled(id);
+    setStatus(`${turningOn ? 'Enabled' : 'Disabled'} ${item?.title ?? noun} on ${profile.name}`);
+  };
+
   return (
     <div className={`shell${window.xclient?.isDesktop ? ' shell-desktop' : ''}`}>
       <TitleBar />
@@ -1086,6 +1090,7 @@ export default function App() {
               label={launchLabel}
               variant="launch"
               progress={launchProgress}
+              creep={{ from: 8, to: 85, ms: 12000 }}
               onCancel={() => void handleCancelLaunch()}
               onDismiss={() => setLaunchOverlayHidden(true)}
             />
@@ -1105,7 +1110,7 @@ export default function App() {
             onRemoveAccount={(uuid) => void handleRemoveAccount(uuid)}
             onPlayAccount={(uuid) => void handlePlayAccount(uuid)}
             isPlaying={isPlaying}
-            gameRunning={games.length > 0}
+            gameRunning={anyGameRunning}
             playDisabled={launching}
             onLibraryAction={(kind, mode) => void handleLibraryAction(kind, mode)}
           />
@@ -1145,6 +1150,7 @@ export default function App() {
             />
             {/* key: remount per page so the enter transition plays on every switch */}
             <main className="content" key={page}>
+              <ViewErrorBoundary>
               <Suspense fallback={<div className="page-fallback" aria-hidden />}>
               {page === 'play' && (
                 <PlayHub
@@ -1152,7 +1158,7 @@ export default function App() {
                   library={library}
                   launching={launching}
                   gameRunning={accountPlaying}
-                  anyGameRunning={gameRunning || games.length > 0}
+                  anyGameRunning={anyGameRunning}
                   account={account}
                   onPlay={() => void handlePlay()}
                   onJoinServer={(server) =>
@@ -1165,7 +1171,7 @@ export default function App() {
               )}
               {page === 'logs' && (
                 <LogsView
-                  gameRunning={gameRunning}
+                  gameRunning={anyGameRunning}
                   crashed={crashed}
                   onDismissCrash={() => setCrashed(false)}
                 />
@@ -1177,12 +1183,7 @@ export default function App() {
                   loader={profile.loader}
                   isInstalled={isInstalled}
                   onInstall={handleInstall}
-                  onUninstall={(id) => {
-                    void (async () => {
-                      const result = await uninstall(id);
-                      setStatus(result?.message || 'Mod removed');
-                    })();
-                  }}
+                  onUninstall={(id) => removeItem(id, 'Mod removed')}
                 />
               )}
               {(page === 'library' || page === 'resources') && (
@@ -1219,32 +1220,13 @@ export default function App() {
                       addLocalFile(file, kind);
                       setStatus(`Imported ${file.name}`);
                     }}
-                    onRemove={(id) => {
-                      void (async () => {
-                        const result = await uninstall(id);
-                        setStatus(result?.message || 'Mod removed');
-                      })();
-                    }}
+                    onRemove={(id) => removeItem(id, 'Mod removed')}
                   />
                   <LibraryView
                     items={library}
                     query={search}
-                    onRemove={(id) => {
-                      void (async () => {
-                        const result = await uninstall(id);
-                        setStatus(result?.message || 'Mod removed');
-                      })();
-                    }}
-                    onToggleEnabled={(id) => {
-                      toggleEnabled(id);
-                      const item = library.find((i) => i.id === id);
-                      const nextEnabled = item ? item.enabled === false : true;
-                      setStatus(
-                        nextEnabled
-                          ? `Enabled ${item?.title ?? 'mod'} on ${profile.name}`
-                          : `Disabled ${item?.title ?? 'mod'} on ${profile.name}`,
-                      );
-                    }}
+                    onRemove={(id) => removeItem(id, 'Mod removed')}
+                    onToggleEnabled={(id) => toggleItem(id, 'mod')}
                     updates={modUpdates}
                     updateCheck={modUpdateCheck}
                     updating={updatingMods}
@@ -1267,22 +1249,8 @@ export default function App() {
                         : `Mod pack added · ${file.name}. Use Add files so the path is saved`,
                     );
                   }}
-                  onRemove={(id) => {
-                    void (async () => {
-                      const result = await uninstall(id);
-                      setStatus(result?.message || 'Pack removed');
-                    })();
-                  }}
-                  onToggleEnabled={(id) => {
-                    toggleEnabled(id);
-                    const item = library.find((i) => i.id === id);
-                    const nextEnabled = item ? item.enabled === false : true;
-                    setStatus(
-                      nextEnabled
-                        ? `Enabled ${item?.title ?? 'pack'} on ${profile.name}`
-                        : `Disabled ${item?.title ?? 'pack'} on ${profile.name}`,
-                    );
-                  }}
+                  onRemove={(id) => removeItem(id, 'Pack removed')}
+                  onToggleEnabled={(id) => toggleItem(id, 'pack')}
                 />
               )}
               {page === 'resources' && (
@@ -1301,22 +1269,8 @@ export default function App() {
                         : `Resource pack added · ${file.name}. Use Add files so the path is saved`,
                     );
                   }}
-                  onRemove={(id) => {
-                    void (async () => {
-                      const result = await uninstall(id);
-                      setStatus(result?.message || 'Resource pack removed');
-                    })();
-                  }}
-                  onToggleEnabled={(id) => {
-                    toggleEnabled(id);
-                    const item = library.find((i) => i.id === id);
-                    const nextEnabled = item ? item.enabled === false : true;
-                    setStatus(
-                      nextEnabled
-                        ? `Enabled ${item?.title ?? 'resource pack'} on ${profile.name}`
-                        : `Disabled ${item?.title ?? 'resource pack'} on ${profile.name}`,
-                    );
-                  }}
+                  onRemove={(id) => removeItem(id, 'Resource pack removed')}
+                  onToggleEnabled={(id) => toggleItem(id, 'resource pack')}
                 />
               )}
               {page === 'skins' && (
@@ -1356,20 +1310,15 @@ export default function App() {
                 />
               )}
               </Suspense>
+              </ViewErrorBoundary>
             </main>
-            <footer className="status-bar">
-              <span
-                className={`dot${gameRunning ? ' running' : launching ? ' launching' : ''}`}
-                aria-hidden
-              />
-              <span>{status}</span>
-              <span style={{ marginLeft: 'auto' }}>
-                {account ? account.name : 'Not signed in'} · {profile.name} ·{' '}
-                {formatPlaytime(playtime.totalMs)}
-                {gameRunning ? ` · session ${formatPlaytime(playtime.sessionMs)}` : ''} · MC{' '}
-                {profile.mcVersion} · {profile.loader} · {profile.memoryMaxGb ?? 4} GB
-              </span>
-            </footer>
+            <StatusBar
+              status={status}
+              account={account}
+              profile={profile}
+              gameRunning={anyGameRunning}
+              launching={launching}
+            />
           </div>
           </div>
         </div>
@@ -1380,7 +1329,8 @@ export default function App() {
           label="Loading X Client…"
           variant="boot"
           fading={bootFading}
-          progress={bootProgress}
+          progress={bootComplete ? 100 : 0}
+          creep={{ from: 0, to: 92, ms: BOOT_ANIM_MS, ease: 'out' }}
         />
       )}
 
@@ -1397,13 +1347,7 @@ export default function App() {
           onDisable={(mods) => {
             let n = 0;
             for (const mod of mods) {
-              const needle = (mod.slug || mod.title || '').toLowerCase();
-              if (!needle) continue;
-              const hit = library.find((item) => {
-                if (item.kind !== 'mod') return false;
-                const hay = `${item.title || ''} ${item.fileName || ''} ${item.id || ''}`.toLowerCase();
-                return hay.includes(needle) || hay.includes(mod.title.toLowerCase());
-              });
+              const hit = library.find((item) => item.kind === 'mod' && isSameMod(item, mod));
               if (hit) {
                 setEnabled(hit.id, false);
                 n += 1;
@@ -1440,6 +1384,8 @@ export default function App() {
         onConfirm={() => void handleJavaDownloadConfirm()}
         onCancel={() => {
           if (javaInstalling) return;
+          // Forget the server too, or the next plain Play would join it.
+          pendingJoinRef.current = null;
           setJavaPrompt(null);
           setPlayAfterJava(false);
           setJavaError(null);

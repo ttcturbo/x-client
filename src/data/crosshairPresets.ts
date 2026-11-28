@@ -128,7 +128,7 @@ export const BUNDLED_CROSSHAIR_PRESETS: CrosshairPreset[] = [
 ];
 
 const REMOTE_PRESET_URL =
-  'https://raw.githubusercontent.com/ttcturbo/x-client/main/public/crosshair-presets.json';
+  'https://raw.githubusercontent.com/ttcturbo/x-client/master/public/crosshair-presets.json';
 
 function normalizePreset(raw: unknown): CrosshairPreset | null {
   if (!raw || typeof raw !== 'object') return null;

@@ -21,10 +21,11 @@ export function IncompatibleModsModal({
 }: Props) {
   const [copied, setCopied] = useState(false);
   const [installing, setInstalling] = useState(false);
-  const issues = info.issues?.length
-    ? info.issues
-    : info.mods.map((mod) => ({ ...mod, reason: '' }));
-  const fixes = info.fixes || [];
+  const issues = useMemo(
+    () => (info.issues?.length ? info.issues : info.mods.map((mod) => ({ ...mod, reason: '' }))),
+    [info.issues, info.mods],
+  );
+  const fixes = useMemo(() => info.fixes || [], [info.fixes]);
   const canInstall = fixes.length > 0 && typeof onInstallFixes === 'function';
   const hasUpdates = fixes.some((fix) => fix.kind === 'update');
 

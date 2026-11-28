@@ -670,6 +670,12 @@ function registerIpcHandlers() {
 
   ipcMain.handle('launch-minecraft', async (_event, payload) => {
     const lg = launchGame();
+    // A game started by a pinned launcher would inherit its one-core, lowest-priority limit.
+    try {
+      await require('./performance.cjs').unpinLauncher(app);
+    } catch (err) {
+      console.warn('[X Client] unpin before launch failed:', err);
+    }
     // Each account gets its own game: an open one is never closed to start another.
     const accountId = payload?.accountId || authMod().getAccountInfo(app).profile?.uuid || '';
     const route = lg.routeLaunch(accountId);

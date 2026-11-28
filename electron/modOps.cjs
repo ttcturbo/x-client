@@ -153,24 +153,44 @@ function blocklistPath(gameDir) {
   return path.join(gameDir, 'removed-mods.json');
 }
 
+// isBlocked runs once per mod on every library sync; re-reading and parsing the file each time
+// was 95% of a launcher stall in launcher-stalls.log. Parsed once, then re-read only when the
+// file's mtime or size changes (saveBlocklist also drops the entry).
+const blocklistCache = new Map(); // file -> { stamp, files, ids }
+
 function loadBlocklist(gameDir) {
   const file = blocklistPath(gameDir);
-  if (!fs.existsSync(file)) return { files: [], ids: [] };
+  let stamp;
   try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return {
-      files: Array.isArray(raw.files) ? raw.files.map((n) => String(n).toLowerCase()) : [],
-      ids: Array.isArray(raw.ids) ? raw.ids.map((n) => String(n).toLowerCase()) : [],
-    };
+    const st = fs.statSync(file);
+    stamp = `${st.mtimeMs}:${st.size}`;
   } catch {
+    blocklistCache.delete(file);
     return { files: [], ids: [] };
   }
+  let hit = blocklistCache.get(file);
+  if (!hit || hit.stamp !== stamp) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      hit = {
+        stamp,
+        files: Array.isArray(raw.files) ? raw.files.map((n) => String(n).toLowerCase()) : [],
+        ids: Array.isArray(raw.ids) ? raw.ids.map((n) => String(n).toLowerCase()) : [],
+      };
+    } catch {
+      hit = { stamp, files: [], ids: [] };
+    }
+    blocklistCache.set(file, hit);
+  }
+  // Callers push into these arrays, so hand out copies.
+  return { files: [...hit.files], ids: [...hit.ids] };
 }
 
 function saveBlocklist(gameDir, list) {
   const files = [...new Set((list.files || []).map((n) => String(n).toLowerCase()))].filter(Boolean);
   const ids = [...new Set((list.ids || []).map((n) => String(n).toLowerCase()))].filter(Boolean);
   const dest = blocklistPath(gameDir);
+  blocklistCache.delete(dest);
   if (!files.length && !ids.length) {
     try {
       if (fs.existsSync(dest)) fs.unlinkSync(dest);

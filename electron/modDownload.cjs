@@ -561,12 +561,13 @@ async function resolveProjectByModId(modId) {
       { headers: { 'User-Agent': UA } },
     );
     const hits = Array.isArray(search?.hits) ? search.hits : [];
-    const lower = raw.toLowerCase();
+    // Only take a hit that is clearly this mod. Substring matches and "first result" used to
+    // install the wrong project for short ids like "api" or "lib".
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const want = norm(raw.replace(/^mod[_-]/i, ''));
     const hit =
-      hits.find((h) => String(h.slug || '').toLowerCase() === lower) ||
-      hits.find((h) => String(h.slug || '').toLowerCase().includes(lower)) ||
-      hits.find((h) => String(h.title || '').toLowerCase().includes(lower)) ||
-      hits[0];
+      hits.find((h) => String(h.slug || '').toLowerCase() === raw.toLowerCase()) ||
+      hits.find((h) => want && (norm(h.slug) === want || norm(h.title) === want));
     if (hit?.project_id || hit?.slug) {
       return {
         ok: true,

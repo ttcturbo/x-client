@@ -68,10 +68,16 @@ function applyGameBoost() {
   pendingBoost = null;
   clearTimeout(timer);
   try {
-    const level = require('./performance.cjs').boostGamePriority(pid);
+    const perf = require('./performance.cjs');
+    const level = perf.boostGamePriority(pid);
     if (level) appendLog(`[X Client] FPS Boost · Minecraft priority ${level}`, 'info');
-  } catch {
-    /* ignore */
+    if (lastApp) {
+      void perf.pinLauncherToQuietCores(lastApp).then((cores) => {
+        if (cores) appendLog(`[X Client] FPS Boost · launcher moved to core ${cores.join(', ')} at lowest priority`, 'info');
+      });
+    }
+  } catch (err) {
+    appendLog(`[X Client] FPS Boost failed: ${err?.message || err}`, 'warn');
   }
 }
 
@@ -665,6 +671,23 @@ function looksLikeResourcePack(item, baseName) {
   return false;
 }
 
+/** "Sodium-Extra-0.6.1+mc1.21.jar" -> "sodium-extra": the name without version or loader. */
+function fileStem(name) {
+  return String(name || '')
+    .replace(/\.(jar|zip|mrpack)$/i, '')
+    .replace(/[-_+]?v?(\d+\.)+\d+.*$/i, '')
+    .replace(/[-_+](fabric|forge|neoforge|quilt)\b.*$/i, '')
+    .trim()
+    .toLowerCase();
+}
+
+/** True when the file name has this exact MC version, so "1.21" doesn't match "1.21.1". */
+function nameHasMcVersion(name, mc) {
+  if (!mc) return false;
+  const v = String(mc).replace(/\./g, '\\.');
+  return new RegExp(`(^|[^\\d.])${v}(?!\\.?\\d)`).test(String(name));
+}
+
 /** Prefer an on-disk library-files jar/zip when the saved path is missing. */
 function findCachedLibraryFile(app, item, baseName) {
   try {
@@ -681,21 +704,15 @@ function findCachedLibraryFile(app, item, baseName) {
       if (hit) return path.join(cacheDir, hit);
     }
     // Same mod family, prefer filenames that mention the target MC version.
-    const stem = String(want || item?.title || '')
-      .replace(/\.jar$/i, '')
-      .replace(/\.zip$/i, '')
-      .replace(/\.mrpack$/i, '')
-      .replace(/[-_]?(\d+\.)+\d+.*$/i, '')
-      .replace(/[-_]?(fabric|forge|quilt).*$/i, '')
-      .trim()
-      .toLowerCase();
+    // The stems must be equal: a prefix match let "sodium" pick up "sodium-extra".
+    const stem = fileStem(want || item?.title || '');
     if (stem.length >= 3) {
       const mc = String(item?.version || item?.mcVersion || '').trim();
       const family = files
-        .filter((n) => n.toLowerCase().startsWith(stem))
+        .filter((n) => fileStem(n) === stem)
         .sort((a, b) => {
-          const aMc = mc && a.includes(mc) ? 0 : 1;
-          const bMc = mc && b.includes(mc) ? 0 : 1;
+          const aMc = nameHasMcVersion(a, mc) ? 0 : 1;
+          const bMc = nameHasMcVersion(b, mc) ? 0 : 1;
           return aMc - bMc || b.length - a.length;
         });
       if (family[0]) return path.join(cacheDir, family[0]);
@@ -797,7 +814,7 @@ async function resolveLibraryItemFile(app, item, { mcVersion, loader, onLog, kin
       const cachedName = path.basename(cached);
       const cachedOk =
         !jarWrongForMcVersion(cached, targetVersion, cachedName) &&
-        (!versionMismatch || !hasFile || String(cachedName).includes(String(targetVersion)));
+        (!versionMismatch || !hasFile || nameHasMcVersion(cachedName, targetVersion));
       if (cachedOk) {
         onLog?.(`[X Client] Using cached ${cachedName}`);
         return {
@@ -2136,6 +2153,8 @@ function handleGameExit(code, gameDir) {
     const perf = require('./performance.cjs');
     perf.restoreLauncherPriority();
     perf.restoreLauncherWindows();
+    // Only when no other account's game is still open; that one still wants the cores.
+    if (lastApp && !secondGames.size) void perf.unpinLauncher(lastApp);
   } catch {
     /* ignore */
   }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HeroX } from './HeroX';
 
 type Props = {
@@ -12,7 +12,18 @@ type Props = {
   cancelLabel?: string;
   /** Shown on launch overlay: hides the overlay while the game keeps starting */
   onDismiss?: () => void;
+  /**
+   * Keep the bar moving between real progress updates: climbs from `from` to `to` over `ms`.
+   * Lives here (not in App) so the climb only re-renders this overlay.
+   */
+  creep?: { from: number; to: number; ms: number; ease?: 'linear' | 'out' };
 };
+
+function creepAt(creep: NonNullable<Props['creep']>, elapsed: number) {
+  const t = Math.min(1, elapsed / creep.ms);
+  const k = creep.ease === 'out' ? 1 - (1 - t) ** 3 : t;
+  return creep.from + (creep.to - creep.from) * k;
+}
 
 /** Simple dark loading screen: X + smooth progress bar + percentage */
 export function XLoadingOverlay({
@@ -23,29 +34,32 @@ export function XLoadingOverlay({
   onCancel,
   cancelLabel = 'Cancel',
   onDismiss,
+  creep,
 }: Props) {
-  const target = Math.max(0, Math.min(100, progress));
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const creepRef = useRef(creep);
+  creepRef.current = creep;
   const [display, setDisplay] = useState(0);
 
+  // One loop for the overlay's lifetime: eases the bar toward max(real progress, creep).
   useEffect(() => {
+    const started = performance.now();
+    let current = 0;
     let frame = 0;
-    let current = display;
-
-    const tick = () => {
-      current += (target - current) * 0.14;
-      if (Math.abs(target - current) < 0.08) {
-        current = target;
-        setDisplay(current);
-        return;
+    const tick = (now: number) => {
+      const c = creepRef.current;
+      const target = Math.max(0, Math.min(100, Math.max(progressRef.current, c ? creepAt(c, now - started) : 0)));
+      const next = Math.abs(target - current) < 0.08 ? target : current + (target - current) * 0.14;
+      if (Math.abs(next - current) > 0.01) {
+        current = next;
+        setDisplay(next);
       }
-      setDisplay(current);
       frame = requestAnimationFrame(tick);
     };
-
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run when target changes
-  }, [target]);
+  }, []);
 
   const pct = Math.round(display);
 

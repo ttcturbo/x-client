@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   ACCENT_PRESETS,
   UI_SCALE_MAX,
@@ -328,7 +328,7 @@ export function SettingsView({
     };
   }, []);
 
-  const refreshJava = async () => {
+  const refreshJava = useCallback(async () => {
     if (!window.xclient?.getJavaStatus) return;
     try {
       const status = await window.xclient.getJavaStatus(profile.mcVersion);
@@ -336,10 +336,10 @@ export function SettingsView({
         setJavaNeeded(status);
         setJavaInstalled(status.installed || []);
       });
-    } catch {
-      /* ignore */
+    } catch (err) {
+      console.warn('[X Client] Java status check failed:', err);
     }
-  };
+  }, [profile.mcVersion]);
 
   useEffect(() => {
     let cancelled = false;
@@ -350,7 +350,7 @@ export function SettingsView({
       cancelled = true;
       stop();
     };
-  }, [profile.mcVersion]);
+  }, [refreshJava]);
 
   useEffect(() => {
     if (!window.xclient?.onJavaInstallProgress) return;
@@ -371,8 +371,8 @@ export function SettingsView({
             setDiscordEnabled(info.enabled);
             setDiscordConnected(Boolean(info.connected));
           });
-        } catch {
-          /* ignore */
+        } catch (err) {
+          console.warn('[X Client] Loading Discord settings failed:', err);
         }
       })();
     });
@@ -399,8 +399,8 @@ export function SettingsView({
               minimizeLauncher: info.minimizeLauncher !== false,
             });
           });
-        } catch {
-          /* ignore */
+        } catch (err) {
+          console.warn('[X Client] Loading performance settings failed:', err);
         }
       })();
     });
@@ -421,8 +421,8 @@ export function SettingsView({
           startTransition(() => {
             setLocalOnly(info.localOnly !== false);
           });
-        } catch {
-          /* ignore */
+        } catch (err) {
+          console.warn('[X Client] Loading privacy settings failed:', err);
         }
       })();
     });
@@ -443,8 +443,8 @@ export function SettingsView({
         try {
           const info = await window.xclient.getStartup();
           if (!cancelled && info) setStartup(info);
-        } catch {
-          /* ignore */
+        } catch (err) {
+          console.warn('[X Client] Loading startup settings failed:', err);
         }
       })();
     });
@@ -647,8 +647,8 @@ export function SettingsView({
             setCrosshairEnabled(Boolean(info.enabled));
             if (info.prefs) setCrosshair(prefsFromInfo(info.prefs));
           });
-        } catch {
-          /* ignore */
+        } catch (err) {
+          console.warn('[X Client] Loading crosshair settings failed:', err);
         }
       })();
     });

@@ -80,7 +80,7 @@ export function DiscStudio({ onStatus }: Props) {
     } finally {
       setBusy(false);
     }
-  }, [applyResult, selected]);
+  }, [applyResult, onStatus, selected]);
 
   const applyYoutube = useCallback(async () => {
     if (!selected || !window.xclient?.setDiscFromYoutube) return;

@@ -439,8 +439,8 @@ export function SkinsView({ account, onLogin, onStatus }: Props) {
     if (!window.xclient?.listCosmetics) return;
     try {
       setLibrary(await window.xclient.listCosmetics());
-    } catch {
-      /* ignore */
+    } catch (err) {
+      console.warn('[X Client] Loading your skins and capes failed:', err);
     }
   }, [setLibrary]);
 

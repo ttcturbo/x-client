@@ -116,19 +116,35 @@ h3,
   mask-image: none;
 }
 
-/* Logo becomes a flat stamp in the corner of the stage, not a glowing centrepiece */
+/* Big flat X floating right behind the 3D player (the player canvas sits on the right 54%). */
 .hero-home .hero-x {
-  left: auto;
-  right: -6%;
-  top: 30%;
-  width: min(62%, 480px);
-  max-height: none;
-  transform: translate(0, -50%) rotate(-8deg);
-  animation: none;
+  left: 73%;
+  top: 44%;
+  width: min(64%, 560px);
+  max-height: 86%;
+  transform: translate(-50%, -50%);
+  animation: heroXIn 0.4s var(--ease-out) both, heroXFloat 6s ease-in-out 0.4s infinite;
+  will-change: transform;
+}
+
+@keyframes heroXFloat {
+  0%,
+  100% {
+    transform: translate(-50%, -50%);
+  }
+  50% {
+    transform: translate(-50%, -53.5%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-home .hero-x {
+    animation: none;
+  }
 }
 
 .hero-home .hero-x-svg {
-  opacity: 0.09;
+  opacity: 0.18;
 }
 
 .hero-home .hero-x-svg path {
@@ -140,8 +156,7 @@ h3,
   fill: var(--bg-panel);
 }
 
-.hero-x-svg,
-.brand-mark-x .hero-x-svg {
+.hero-x-svg {
   filter: none;
 }
 
@@ -166,12 +181,25 @@ h3,
   color: var(--text-dim) !important;
 }
 
-/* ---------- Sidebar brand ---------- */
+/* ---------- Sidebar brand: the original logo tile (the glow token is off globally, so it's spelled out) ---------- */
 .brand-mark {
-  background: var(--accent);
-  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 0 20px -6px rgba(var(--accent-rgb), 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+
+.brand-mark-x .hero-x-svg {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 65%, transparent));
+}
+
+/* ---------- Browse mods sits next to Play: same size and type, ghost colours ---------- */
+.hero-cta .btn-ghost {
+  padding: 10px 24px 12px;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 400;
+  -webkit-font-smoothing: none;
+  border-radius: var(--radius-sm);
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.3);
-  color: var(--on-accent);
 }
 
 .brand-text h1 {
@@ -235,4 +263,34 @@ h3,
 /* Loading screen X: flat, same as the sidebar mark */
 .x-load-simple-mark .hero-x-svg path {
   stroke: none;
+}
+
+/* Shown when a page crashes (ViewErrorBoundary) */
+.view-error {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  max-width: 46ch;
+  margin: 48px auto;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--danger);
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+
+.view-error p {
+  margin: 0;
+}
+
+.view-error-detail {
+  color: var(--text-mute);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  word-break: break-word;
+}
+
+/* Room for Play + Browse mods + playtime on one row */
+.hero-home .hero-copy {
+  max-width: 62ch;
 }

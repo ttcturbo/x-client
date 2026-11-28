@@ -4,6 +4,14 @@ import type { ModSource } from '../data/categories';
 import { resolveProfileShareCode, exportProfileShortCode } from '../data/profileShare';
 import { DEFAULT_LOADER, DEFAULT_VERSION } from '../data/versions';
 
+/** What installMod reports back. missingDeps are dependencies it could not download. */
+export type InstallResult = {
+  ok: boolean;
+  message: string;
+  missingDeps?: Array<{ projectId?: string; title?: string }>;
+  partial?: boolean;
+};
+
 export type InstalledItem = {
   id: string;
   title: string;
@@ -551,7 +559,7 @@ export function useLibrary() {
         p.id === activeProfileId ? makeProfile({ ...p, loader: DEFAULT_LOADER }) : p,
       ),
     );
-  }, [profile.loader, profile.enabledIds, library, activeProfileId]);
+  }, [profile, library, activeProfileId]);
 
   const selectProfile = useCallback((id: string) => {
     setActiveProfileId((prev) => {
@@ -673,7 +681,7 @@ export function useLibrary() {
   const setEnabled = setItemEnabled;
 
   const installMod = useCallback(
-    async (mod: CatalogMod, version: string, loader: string) => {
+    async (mod: CatalogMod, version: string, loader: string): Promise<InstallResult> => {
       const kind = mod.kind === 'resourcepack' ? 'resourcepack' : 'mod';
       const entry: InstalledItem = {
         id: mod.id,
@@ -792,7 +800,6 @@ export function useLibrary() {
     [addToActiveProfile, library],
   );
 
-  /** Remove from the active profile only; delete from library if no profile owns it */
   /** Point library items at new jars (e.g. the builds for another Minecraft version). */
   const updateItemFiles = useCallback(
     (patches: Array<{ id: string; filePath: string; fileName: string; version?: string | null }>) => {

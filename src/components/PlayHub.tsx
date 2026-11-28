@@ -3,6 +3,7 @@ import type { InstalledItem, Profile } from '../hooks/useLibrary';
 import { formatPlaytime, usePlaytime } from '../hooks/usePlaytime';
 import type { GameServer, MsProfile } from '../types/xclient';
 import { HeroX } from './HeroX';
+import { ViewErrorBoundary } from './ViewErrorBoundary';
 
 // three.js + skinview3d is ~520 kB; load it after the shell paints instead of up front.
 const HomeCharacter = lazy(() =>
@@ -140,9 +141,11 @@ export function PlayHub({
           <div className="hero-home-floor" />
         </div>
         <HeroX className="hero-x" />
-        <Suspense fallback={null}>
-          <HomeCharacter account={account} className="home-character" paused={anyGameRunning} />
-        </Suspense>
+        <ViewErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <HomeCharacter account={account} className="home-character" paused={anyGameRunning} />
+          </Suspense>
+        </ViewErrorBoundary>
         <div className="hero-copy">
           {account && <p className="hero-kicker">hey {account.name}</p>}
           <h2>

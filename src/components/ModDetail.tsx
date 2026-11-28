@@ -26,11 +26,12 @@ export function ModDetail({ mod, installed, onClose, onInstall, onUninstall }: P
   const [loading, setLoading] = useState(true);
   const [lightbox, setLightbox] = useState<string | null>(null);
 
+  const projectKey = modrinthProjectKey(mod);
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setProject(null);
-    void fetchModrinthProject(modrinthProjectKey(mod)).then((next) => {
+    void fetchModrinthProject(projectKey).then((next) => {
       if (!cancelled) {
         setProject(next);
         setLoading(false);
@@ -39,7 +40,7 @@ export function ModDetail({ mod, installed, onClose, onInstall, onUninstall }: P
     return () => {
       cancelled = true;
     };
-  }, [mod.id, mod.slug]);
+  }, [projectKey]);
 
   const gallery = (project?.gallery || []).filter((img) => img.url);
   const featured = gallery.filter((img) => img.featured);

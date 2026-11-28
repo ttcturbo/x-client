@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORIES, SOURCES, type ModSource } from '../data/categories';
 import { CURATED_MODS, type CatalogMod } from '../data/curatedMods';
 import { searchModrinth } from '../data/modrinth';
@@ -79,7 +79,6 @@ export function ModBrowser({
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [curatedVisible, setCuratedVisible] = useState(PAGE_SIZE);
   const [openMod, setOpenMod] = useState<CatalogMod | null>(null);
 
   const visibleCategories = useMemo(() => {
@@ -115,12 +114,15 @@ export function ModBrowser({
     }
   }, [browsingResourcePacks, source]);
 
+  // Bumped whenever the search changes, so a Load more still in flight for the old search is dropped.
+  const searchGenRef = useRef(0);
+
   // Reset lists when search filters change
   useEffect(() => {
+    searchGenRef.current += 1;
     setOffset(0);
     setModrinthMods([]);
     setTotal(0);
-    setCuratedVisible(PAGE_SIZE);
   }, [query, mcVersion, loader, source, categoryId]);
 
   useEffect(() => {
@@ -175,6 +177,7 @@ export function ModBrowser({
     if (!needsModrinth || loadingMore || loading) return;
     if (offset >= total) return;
 
+    const gen = searchGenRef.current;
     setLoadingMore(true);
     setError(null);
     try {
@@ -193,6 +196,7 @@ export function ModBrowser({
         limit: PAGE_SIZE,
         offset,
       });
+      if (gen !== searchGenRef.current) return;
       setTotal(t);
       setModrinthMods((prev) => {
         const seen = new Set(prev.map((m) => m.id));
@@ -201,7 +205,7 @@ export function ModBrowser({
       });
       setOffset((o) => o + mods.length);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load more');
+      if (gen === searchGenRef.current) setError(e instanceof Error ? e.message : 'Failed to load more');
     } finally {
       setLoadingMore(false);
     }
@@ -255,7 +259,7 @@ export function ModBrowser({
       return [...curated, ...modrinthMods.filter((m) => !ids.has(m.slug))];
     }
     return [];
-  }, [source, curated, curatedVisible, modrinthMods, browsingResourcePacks]);
+  }, [source, curated, modrinthMods, browsingResourcePacks]);
 
   const canLoadMore = needsModrinth && !loading && offset < total;
 
