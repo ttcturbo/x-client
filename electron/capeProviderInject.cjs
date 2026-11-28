@@ -1,18 +1,9 @@
 const fs = require('fs');
 const path = require('path');
-const { requestJson: httpRequestJson, downloadFile: httpDownloadFile } = require('./httpGet.cjs');
 const { capeProviderUriTemplate } = require('./capeSync.cjs');
+const { resolveModrinthJar } = require('./modrinthJar.cjs');
 
-const MODRINTH_UA = 'X-Client/1.0 (cape-provider injector)';
 const CACHE_DIR_NAME = 'cape-provider-cache';
-
-function requestJson(url) {
-  return httpRequestJson(url, { headers: { 'User-Agent': MODRINTH_UA } });
-}
-
-function downloadFile(url, dest) {
-  return httpDownloadFile(url, dest, { headers: { 'User-Agent': MODRINTH_UA } });
-}
 
 function versionCandidates(mcVersion) {
   const v = String(mcVersion || '').trim();
@@ -26,86 +17,8 @@ function versionCandidates(mcVersion) {
   return [...new Set(out)];
 }
 
-function findCachedJar(cacheDir, projectSlug) {
-  if (!cacheDir || !fs.existsSync(cacheDir)) return null;
-  const match = fs
-    .readdirSync(cacheDir)
-    .filter((n) => n.toLowerCase().startsWith(String(projectSlug).toLowerCase()) && /\.jar$/i.test(n))
-    .map((n) => ({ name: n, mtime: fs.statSync(path.join(cacheDir, n)).mtimeMs }))
-    .sort((a, b) => b.mtime - a.mtime)[0];
-  if (!match || fs.statSync(path.join(cacheDir, match.name)).size < 1000) return null;
-  return path.join(cacheDir, match.name);
-}
-
-async function resolveModrinthJar(projectSlug, mcVersion, cacheDir) {
-  fs.mkdirSync(cacheDir, { recursive: true });
-  for (const game of versionCandidates(mcVersion)) {
-    const params = new URLSearchParams({
-      loaders: JSON.stringify(['fabric']),
-      game_versions: JSON.stringify([game]),
-      limit: '5',
-    });
-    let versions;
-    try {
-      versions = await requestJson(
-        `https://api.modrinth.com/v2/project/${encodeURIComponent(projectSlug)}/version?${params}`,
-      );
-    } catch (err) {
-      if (err?.code === 'LAUNCH_CANCELLED') throw err;
-      continue;
-    }
-    if (!Array.isArray(versions) || versions.length === 0) continue;
-    const ver = versions[0];
-    const file = (ver.files || []).find((f) => f.primary) || (ver.files || [])[0];
-    if (!file?.url) continue;
-    const dest = path.join(cacheDir, file.filename || `${projectSlug}-${ver.version_number}.jar`);
-    if (!fs.existsSync(dest) || fs.statSync(dest).size < 1000) {
-      try {
-        await downloadFile(file.url, dest);
-      } catch (err) {
-        if (err?.code === 'LAUNCH_CANCELLED') throw err;
-        const cached = findCachedJar(cacheDir, projectSlug);
-        if (cached) {
-          return {
-            ok: true,
-            jarPath: cached,
-            version: path.basename(cached),
-            gameVersion: game,
-            projectSlug,
-            fromCache: true,
-          };
-        }
-        continue;
-      }
-    }
-    return {
-      ok: true,
-      jarPath: dest,
-      version: ver.version_number,
-      gameVersion: game,
-      projectSlug,
-    };
-  }
-  const cached = findCachedJar(cacheDir, projectSlug);
-  if (cached) {
-    return {
-      ok: true,
-      jarPath: cached,
-      version: path.basename(cached),
-      gameVersion: mcVersion,
-      projectSlug,
-      fromCache: true,
-    };
-  }
-  return {
-    ok: false,
-    projectSlug,
-    message: `No ${projectSlug} build found for Minecraft ${mcVersion}.`,
-  };
-}
-
 async function resolveCapeProviderJar(mcVersion, cacheDir) {
-  return resolveModrinthJar('cape-provider', mcVersion, cacheDir);
+  return resolveModrinthJar('cape-provider', versionCandidates(mcVersion), ['fabric'], cacheDir);
 }
 
 function installJarToMods(modsDir, jarPath, namePattern) {
@@ -211,7 +124,7 @@ async function ensureCapeProvider(app, gameDir, mcVersion, { onLog } = {}) {
   let fabricVersion = existingFabricApi || 'present';
 
   if (!fabricJar) {
-    const fabricApi = await resolveModrinthJar('fabric-api', mcVersion, cacheDir);
+    const fabricApi = await resolveModrinthJar('fabric-api', versionCandidates(mcVersion), ['fabric'], cacheDir);
     if (!fabricApi.ok) {
       log(`[X Client] ${fabricApi.message} Cape sharing needs Fabric API.`);
       return fabricApi;

@@ -281,14 +281,15 @@ public final class GameFont {
 
          while (q.find()) {
             String v = q.group(1);
-            if (!"file/X-Client-Font".equals(v)) {
-               arr.add(v);
-            }
+            arr.add(v);
          }
       }
 
-      if (enable) {
+      // Keep the player's pack order: leave the pack where it is if it's already selected.
+      if (enable && !arr.contains("file/X-Client-Font")) {
          arr.add("file/X-Client-Font");
+      } else if (!enable) {
+         arr.remove("file/X-Client-Font");
       }
 
       if (!arr.contains("vanilla")) {

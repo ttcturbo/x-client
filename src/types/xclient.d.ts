@@ -47,6 +47,8 @@ export type LaunchPayload = {
     title?: string;
     loader?: string;
     version?: string;
+    /** On this profile. owned + enabled false = turned off by the player, so launch won't re-add it as a dependency. */
+    owned?: boolean;
   }>;
 };
 

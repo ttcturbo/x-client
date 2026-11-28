@@ -3,6 +3,7 @@ import type { CatalogMod } from '../data/curatedMods';
 import type { ModSource } from '../data/categories';
 import { resolveProfileShareCode, exportProfileShortCode } from '../data/profileShare';
 import { DEFAULT_LOADER, DEFAULT_VERSION } from '../data/versions';
+import type { LaunchPayload } from '../types/xclient';
 
 /** What installMod reports back. missingDeps are dependencies it could not download. */
 export type InstallResult = {
@@ -27,6 +28,28 @@ export type InstalledItem = {
   iconUrl?: string;
   description?: string;
 };
+
+/** A launchLibrary row as it has to be after launchLibrary adds owned. */
+type LaunchItem = InstalledItem & { owned?: boolean };
+
+/**
+ * The library as the backend reads it, for both syncGameLibrary and launchMinecraft. One builder so a
+ * field the backend needs (like owned, which lets you turn a dependency off) reaches both calls.
+ */
+export function toLibraryPayload(items: LaunchItem[]): LaunchPayload['library'] {
+  return items.map((i) => ({
+    id: i.id,
+    kind: i.kind,
+    filePath: i.filePath,
+    fileName: i.fileName,
+    enabled: i.enabled !== false,
+    owned: i.owned,
+    source: i.source,
+    title: i.title,
+    loader: i.loader,
+    version: i.version,
+  }));
+}
 
 export type Profile = {
   id: string;

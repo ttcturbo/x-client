@@ -7,7 +7,7 @@ import { XLoadingOverlay } from './components/XLoadingOverlay';
 import { JavaDownloadModal } from './components/JavaDownloadModal';
 import { StatusBar } from './components/StatusBar';
 import { ViewErrorBoundary } from './components/ViewErrorBoundary';
-import { useLibrary } from './hooks/useLibrary';
+import { toLibraryPayload, useLibrary } from './hooks/useLibrary';
 import { isSameMod } from './lib/modMatch';
 import { applyAppearance, applyUiScale, loadAppearance, UI_SCALE_KEY, ACCENT_COLOR_KEY, ACCENT_MODE_KEY, MILITARY_TIME_KEY } from './appearance';
 import type { CatalogMod } from './data/curatedMods';
@@ -173,17 +173,7 @@ export default function App() {
       .syncGameLibrary({
         mcVersion: prof.mcVersion,
         loader: prof.loader,
-        library: lib.map((i) => ({
-          id: i.id,
-          kind: i.kind,
-          filePath: i.filePath,
-          fileName: i.fileName,
-          enabled: i.enabled !== false,
-          source: i.source,
-          title: i.title,
-          loader: i.loader,
-          version: i.version,
-        })),
+        library: toLibraryPayload(lib),
       })
       .catch(() => {
         /* ignore background sync errors */
@@ -866,17 +856,7 @@ export default function App() {
         preLaunchHook: profile.preLaunchHook,
         wrapperCommand: profile.wrapperCommand,
         postExitHook: profile.postExitHook,
-        library: launchLibrary.map((i) => ({
-          id: i.id,
-          kind: i.kind,
-          filePath: i.filePath,
-          fileName: i.fileName,
-          enabled: i.enabled !== false,
-          source: i.source,
-          title: i.title,
-          loader: i.loader,
-          version: i.version,
-        })),
+        library: toLibraryPayload(launchLibrary),
       });
       setStatus(result.message);
       if (result.secondInstance) {

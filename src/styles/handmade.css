@@ -116,12 +116,12 @@ h3,
   mask-image: none;
 }
 
-/* Big flat X floating right behind the 3D player (the player canvas sits on the right 54%). */
+/* Big flat X floating on the left of the stage, behind the title; the 3D player stays on the right. */
 .hero-home .hero-x {
-  left: 73%;
-  top: 44%;
-  width: min(64%, 560px);
-  max-height: 86%;
+  left: 38%;
+  top: 42%;
+  width: min(76%, 720px);
+  max-height: 96%;
   transform: translate(-50%, -50%);
   animation: heroXIn 0.4s var(--ease-out) both, heroXFloat 6s ease-in-out 0.4s infinite;
   will-change: transform;

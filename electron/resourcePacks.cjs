@@ -49,6 +49,31 @@ function upsertJsonLine(text, key, arr) {
 }
 
 /**
+ * Turn one pack on or off in the resourcePacks list without reordering anything else.
+ * The in-game Selected list is the player's load order (last entry = top = wins), so a pack
+ * that is already there keeps its place; a new one goes on top. Writers used to remove and
+ * re-append their entry, which reshuffled the player's order on every launch.
+ */
+function setPackInList(arr, entry, enable) {
+  const list = arr.map(String);
+  const has = list.includes(entry);
+  let next = list;
+  if (enable && !has) next = [...list, entry];
+  if (!enable && has) next = list.filter((x) => x !== entry);
+  // Minecraft expects the base game pack; add it underneath everything only if it's missing.
+  if (!next.includes('vanilla')) next = ['vanilla', ...next];
+  return next;
+}
+
+/** options.txt text in, text out: setPackInList on the resourcePacks line. */
+function setPackSelected(text, entry, enable) {
+  const packs = parseJsonLine(String(text || ''), 'resourcePacks');
+  const next = setPackInList(packs.arr, entry, enable);
+  if (packs.match && JSON.stringify(next) === JSON.stringify(packs.arr)) return text;
+  return upsertJsonLine(String(text || ''), 'resourcePacks', next);
+}
+
+/**
  * Minecraft 26.x rejects packs that claim formats > 64 without min_format/max_format.
  * @returns {boolean} true when the zip was rewritten
  */
@@ -154,14 +179,7 @@ function enableResourcePacksInOptions(gameDir, fileNames = []) {
   if (!wanted.length) return { enabled: 0 };
 
   let text = readOptions(gameDir);
-  const packs = parseJsonLine(text, 'resourcePacks');
-  let arr = packs.arr.filter((x) => x !== 'vanilla');
-  for (const entry of wanted) {
-    arr = arr.filter((x) => x !== entry);
-    arr.push(entry);
-  }
-  arr = ['vanilla', ...arr.filter((x) => x !== 'vanilla')];
-  text = upsertJsonLine(text, 'resourcePacks', arr);
+  for (const entry of wanted) text = setPackSelected(text, entry, true);
 
   const incompat = parseJsonLine(text, 'incompatibleResourcePacks');
   const drop = new Set(wanted);
@@ -208,6 +226,8 @@ function ensureResourcePacksReady(gameDir, wantedPacks = [], opts = {}) {
 }
 
 module.exports = {
+  setPackInList,
+  setPackSelected,
   ensurePackMetaCompatible,
   enableResourcePacksInOptions,
   ensureResourcePacksReady,

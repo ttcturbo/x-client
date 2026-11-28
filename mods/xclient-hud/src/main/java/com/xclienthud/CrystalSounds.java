@@ -212,14 +212,15 @@ public final class CrystalSounds {
 
          while (q.find()) {
             String v = q.group(1);
-            if (!"file/X-Client-Crystal".equals(v)) {
-               arr.add(v);
-            }
+            arr.add(v);
          }
       }
 
-      if (enablePack) {
+      // Keep the player's pack order: leave the pack where it is if it's already selected.
+      if (enablePack && !arr.contains("file/X-Client-Crystal")) {
          arr.add("file/X-Client-Crystal");
+      } else if (!enablePack) {
+         arr.remove("file/X-Client-Crystal");
       }
 
       if (!arr.contains("vanilla")) {

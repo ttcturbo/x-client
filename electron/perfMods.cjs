@@ -5,9 +5,8 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { requestJson, downloadFile } = require('./httpGet.cjs');
+const { resolveModrinthJar } = require('./modrinthJar.cjs');
 
-const UA = 'X-Client/1.0 (fps-boost injector)';
 const CACHE_DIR_NAME = 'perf-mods-cache';
 const MANAGED_FILE = 'perf-mods-managed.json';
 
@@ -85,17 +84,6 @@ function listModJars(modsDir) {
 
 function findFamilyJar(modsDir, family) {
   return listModJars(modsDir).find((n) => family.test(n.replace(/\.disabled$/i, '')));
-}
-
-function findCachedJar(cacheDir, projectSlug) {
-  if (!cacheDir || !fs.existsSync(cacheDir)) return null;
-  const match = fs
-    .readdirSync(cacheDir)
-    .filter((n) => n.toLowerCase().startsWith(String(projectSlug).toLowerCase()) && /\.jar$/i.test(n))
-    .map((n) => ({ name: n, mtime: fs.statSync(path.join(cacheDir, n)).mtimeMs }))
-    .sort((a, b) => b.mtime - a.mtime)[0];
-  if (!match || fs.statSync(path.join(cacheDir, match.name)).size < 1000) return null;
-  return path.join(cacheDir, match.name);
 }
 
 function enableJar(modsDir, name) {
@@ -200,59 +188,6 @@ function namedForOtherVersion(fileName, mcVersion) {
   if (/26\.\d+(?:\.\d+)?-(?:mc)?26\.\d+/.test(n)) return false; // a range like 26.1-26.3
   const minors = [...n.matchAll(/(?:^|[^\d.])26\.(\d+)/g)].map((m) => Number(m[1]));
   return minors.length > 0 && !minors.includes(Number(target[1]));
-}
-
-async function resolveModrinthJar(projectSlug, mcVersion, loaders, cacheDir) {
-  fs.mkdirSync(cacheDir, { recursive: true });
-  for (const game of versionCandidates(mcVersion)) {
-    const params = new URLSearchParams({
-      loaders: JSON.stringify(loaders),
-      game_versions: JSON.stringify([game]),
-      limit: '20',
-    });
-    let versions;
-    try {
-      versions = await requestJson(
-        `https://api.modrinth.com/v2/project/${encodeURIComponent(projectSlug)}/version?${params}`,
-        { headers: { 'User-Agent': UA } },
-      );
-    } catch (err) {
-      if (err?.code === 'LAUNCH_CANCELLED') throw err;
-      continue;
-    }
-    if (!Array.isArray(versions) || versions.length === 0) continue;
-    // Newest stable release first; a beta only when there is no release for this version.
-    const ver = versions.find((v) => v.version_type === 'release') || versions[0];
-    const file = (ver.files || []).find((f) => f.primary) || (ver.files || [])[0];
-    if (!file?.url) continue;
-    const dest = path.join(cacheDir, file.filename || `${projectSlug}-${ver.version_number}.jar`);
-    if (!fs.existsSync(dest) || fs.statSync(dest).size < 1000) {
-      try {
-        await downloadFile(file.url, dest, { headers: { 'User-Agent': UA } });
-      } catch (err) {
-        if (err?.code === 'LAUNCH_CANCELLED') throw err;
-        const cached = findCachedJar(cacheDir, projectSlug);
-        if (cached) {
-          return {
-            ok: true,
-            jarPath: cached,
-            version: path.basename(cached),
-            gameVersion: game,
-            projectSlug,
-          };
-        }
-        continue;
-      }
-    }
-    return {
-      ok: true,
-      jarPath: dest,
-      version: ver.version_number || path.basename(dest),
-      gameVersion: game,
-      projectSlug,
-    };
-  }
-  return { ok: false, message: `No ${projectSlug} build found` };
 }
 
 function installJarToMods(modsDir, jarPath, family) {
@@ -375,7 +310,7 @@ async function syncPerformanceMods(app, gameDir, { mcVersion, loader, enabled, o
 
     let resolved = null;
     try {
-      resolved = await resolveModrinthJar(entry.slug, mcVersion, spec.loaders, cacheDir);
+      resolved = await resolveModrinthJar(entry.slug, versionCandidates(mcVersion), spec.loaders, cacheDir);
     } catch (err) {
       if (err?.code === 'LAUNCH_CANCELLED') throw err;
       log(
@@ -470,7 +405,7 @@ async function ensureFabricApiForVersion(app, gameDir, { mcVersion, loader, onLo
   const cacheDir = path.join(xclientRoot(app), CACHE_DIR_NAME);
   let resolved = null;
   try {
-    resolved = await resolveModrinthJar('fabric-api', mcVersion, ['fabric', 'quilt'], cacheDir);
+    resolved = await resolveModrinthJar('fabric-api', versionCandidates(mcVersion), ['fabric', 'quilt'], cacheDir);
   } catch (err) {
     if (err?.code === 'LAUNCH_CANCELLED') throw err;
     log(

@@ -77,23 +77,7 @@ function listFonts() {
 }
 
 function upsertResourcePacksLine(text, enable) {
-  const re = /^resourcePacks:(.*)$/m;
-  const m = text.match(re);
-  let arr = [];
-  if (m) {
-    try {
-      const parsed = JSON.parse(m[1]);
-      if (Array.isArray(parsed)) arr = parsed.map(String);
-    } catch {
-      arr = [];
-    }
-  }
-  arr = arr.filter((x) => x !== PACK_ENTRY && x !== `"${PACK_ENTRY}"`);
-  if (enable) arr.push(PACK_ENTRY);
-  if (!arr.includes('vanilla')) arr.unshift('vanilla');
-  const line = `resourcePacks:${JSON.stringify(arr)}`;
-  if (m) return text.replace(re, line);
-  return `${text.trimEnd()}\n${line}\n`;
+  return require('./resourcePacks.cjs').setPackSelected(text, PACK_ENTRY, enable);
 }
 
 function stripIncompatible(text) {
