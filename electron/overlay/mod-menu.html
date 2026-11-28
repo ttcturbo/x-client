@@ -1,0 +1,1390 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>X Client Mod Menu</title>
+    <link rel="stylesheet" href="./fonts/fonts.css" />
+    <style>
+      :root {
+        --bg: rgba(12, 12, 15, 0.97);
+        --side: rgba(255, 255, 255, 0.022);
+        --card: rgba(255, 255, 255, 0.032);
+        --card-hover: rgba(255, 255, 255, 0.055);
+        --well: rgba(0, 0, 0, 0.28);
+        --line: rgba(255, 255, 255, 0.065);
+        --line-strong: rgba(255, 255, 255, 0.13);
+        --line-accent: rgba(168, 85, 247, 0.45);
+        --text: #f3f1f6;
+        --dim: #a4a0ae;
+        --mute: #6a6674;
+        --accent: #a855f7;
+        --accent-bright: #c084fc;
+        --accent-deep: #7c3aed;
+        --accent-soft: rgba(168, 85, 247, 0.14);
+        --accent-rgb: 168, 85, 247;
+        --accent-h: 270;
+        --on-accent: #ffffff;
+        --off-bg: rgba(226, 85, 109, 0.1);
+        --off-text: #e2556d;
+        --radius: 7px;
+        --radius-lg: 14px;
+        --font-display: 'Bricolage Grotesque', 'Segoe UI', sans-serif;
+        --font-body: 'Source Sans 3', 'Segoe UI', sans-serif;
+      }
+      @property --accent-h {
+        syntax: '<number>';
+        inherits: true;
+        initial-value: 270;
+      }
+      html.accent-rainbow {
+        animation: xclient-accent-hue 8s linear infinite;
+        --accent: hsl(var(--accent-h) 78% 62%);
+        --accent-bright: hsl(var(--accent-h) 85% 72%);
+        --accent-deep: hsl(var(--accent-h) 70% 48%);
+        --accent-soft: hsla(var(--accent-h) 78% 62% / 0.16);
+        --line-accent: hsla(var(--accent-h) 78% 62% / 0.45);
+      }
+      @keyframes xclient-accent-hue {
+        from { --accent-h: 0; }
+        to { --accent-h: 360; }
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      html, body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        font-family: var(--font-body);
+        color: var(--text);
+        user-select: none;
+      }
+      button { font: inherit; color: inherit; }
+      svg.i {
+        width: 16px;
+        height: 16px;
+        flex: 0 0 auto;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .shell {
+        width: 100%;
+        height: 100%;
+        padding: 16px;
+        display: flex;
+      }
+      .menu {
+        position: relative;
+        flex: 1;
+        display: grid;
+        grid-template-columns: 216px 1fr;
+        min-height: 0;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--line);
+        background: var(--bg);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+        animation: menuIn 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        overflow: hidden;
+      }
+      .menu::before {
+        content: '';
+        position: absolute;
+        inset: 0 0 auto 0;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, var(--line-accent), transparent);
+        pointer-events: none;
+      }
+      @keyframes menuIn {
+        from { opacity: 0; transform: translateY(6px) scale(0.985); }
+        to { opacity: 1; transform: none; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .menu, .card { animation: none !important; }
+      }
+
+      /* ── Sidebar ────────────────────────────── */
+      .side {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        padding: 18px 12px 12px;
+        background: var(--side);
+        border-right: 1px solid var(--line);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        padding: 2px 8px 18px;
+      }
+      .brand-mark {
+        width: 36px;
+        height: 36px;
+        display: grid;
+        place-items: center;
+        border-radius: 10px;
+        background: linear-gradient(145deg, var(--accent-bright), var(--accent-deep));
+        color: var(--on-accent);
+        box-shadow: 0 6px 18px rgba(var(--accent-rgb), 0.35);
+      }
+      html.accent-rainbow .brand-mark { box-shadow: 0 6px 18px hsla(var(--accent-h) 78% 62% / 0.35); }
+      .brand-mark svg { width: 16px; height: 16px; }
+      .brand-name {
+        font-family: var(--font-display);
+        font-weight: 800;
+        font-size: 1.02rem;
+        letter-spacing: -0.01em;
+        line-height: 1.1;
+      }
+      .brand-sub {
+        margin-top: 2px;
+        color: var(--mute);
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+      }
+      .side-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        scrollbar-width: none;
+      }
+      .side-scroll::-webkit-scrollbar { display: none; }
+      .side-label {
+        padding: 14px 10px 6px;
+        color: var(--mute);
+        font-size: 0.66rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+      .side-label.first { padding-top: 4px; }
+      .nav { display: flex; flex-direction: column; gap: 2px; }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
+      }
+      .nav-item {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        height: 36px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        color: var(--dim);
+        font-weight: 600;
+        font-size: 0.86rem;
+        text-align: left;
+        cursor: pointer;
+        transition: background 120ms, color 120ms;
+      }
+      .nav-item:hover { background: rgba(255, 255, 255, 0.045); color: var(--text); }
+      .nav-item.on {
+        background: var(--accent-soft);
+        color: var(--text);
+      }
+      .nav-item.on::before {
+        content: '';
+        position: absolute;
+        left: -12px;
+        top: 9px;
+        bottom: 9px;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: var(--accent);
+      }
+      .nav-item.on svg.i { color: var(--accent-bright); }
+      .nav-item .nav-text { flex: 1; min-width: 0; }
+      .count {
+        min-width: 22px;
+        height: 18px;
+        padding: 0 6px;
+        display: inline-grid;
+        place-items: center;
+        border-radius: 99px;
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--mute);
+        font-size: 0.68rem;
+        font-weight: 700;
+      }
+      .nav-item.on .count { background: rgba(var(--accent-rgb), 0.22); color: var(--text); }
+      html.accent-rainbow .nav-item.on .count { background: hsla(var(--accent-h) 78% 62% / 0.22); }
+
+      .side-foot {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding-top: 12px;
+        border-top: 1px solid var(--line);
+      }
+      .profile-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 4px 0 10px;
+      }
+      .profile-head .side-label { padding: 0; }
+      .add-profile {
+        width: 24px;
+        height: 24px;
+        display: grid;
+        place-items: center;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--mute);
+        cursor: pointer;
+        transition: background 120ms, color 120ms;
+      }
+      .add-profile:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); }
+      .add-profile svg.i { width: 14px; height: 14px; }
+      .profiles {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        max-height: 68px;
+        overflow: auto;
+        padding: 0 4px;
+        scrollbar-width: none;
+      }
+      .profiles::-webkit-scrollbar { display: none; }
+      .profile {
+        height: 26px;
+        max-width: 100%;
+        padding: 0 11px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        border: 1px solid var(--line);
+        border-radius: 99px;
+        background: transparent;
+        color: var(--dim);
+        font-weight: 600;
+        font-size: 0.76rem;
+        cursor: pointer;
+        transition: background 120ms, color 120ms, border-color 120ms;
+      }
+      .profile:hover { color: var(--text); border-color: var(--line-strong); }
+      .profile.on { background: var(--accent-soft); border-color: var(--line-accent); color: var(--text); }
+      .primary-btn {
+        height: 38px;
+        padding: 0 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border: 0;
+        border-radius: 9px;
+        background: var(--accent);
+        color: var(--on-accent);
+        font-family: var(--font-display);
+        font-weight: 700;
+        font-size: 0.84rem;
+        cursor: pointer;
+        box-shadow: 0 4px 14px rgba(var(--accent-rgb), 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+        transition: filter 120ms, transform 120ms;
+      }
+      .primary-btn:hover { filter: brightness(1.1); }
+      .primary-btn:active { transform: translateY(1px); }
+
+      /* ── Content ────────────────────────────── */
+      .content {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+      }
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        height: 72px;
+        padding: 0 18px 0 24px;
+        border-bottom: 1px solid var(--line);
+      }
+      .heading { flex: 1; min-width: 0; }
+      .heading h1 {
+        margin: 0;
+        font-family: var(--font-display);
+        font-weight: 800;
+        font-size: 1.22rem;
+        letter-spacing: -0.015em;
+      }
+      .heading p {
+        margin: 3px 0 0;
+        color: var(--mute);
+        font-size: 0.78rem;
+        font-weight: 600;
+      }
+      .heading p b { color: var(--accent-bright); font-weight: 700; }
+      .search-wrap {
+        position: relative;
+        width: 250px;
+      }
+      .search-wrap svg.i {
+        position: absolute;
+        left: 12px;
+        top: 50%;
+        width: 14px;
+        height: 14px;
+        transform: translateY(-50%);
+        color: var(--mute);
+        pointer-events: none;
+      }
+      .search {
+        width: 100%;
+        height: 36px;
+        padding: 0 44px 0 34px;
+        border-radius: 9px;
+        border: 1px solid var(--line);
+        background: var(--well);
+        color: var(--text);
+        font: inherit;
+        font-size: 0.85rem;
+        transition: border-color 120ms, background 120ms;
+      }
+      .search:focus { outline: none; border-color: var(--line-accent); background: rgba(0, 0, 0, 0.4); }
+      .search::placeholder { color: var(--mute); }
+      .search::-webkit-search-cancel-button { display: none; }
+      .kbd {
+        position: absolute;
+        right: 9px;
+        top: 50%;
+        transform: translateY(-50%);
+        padding: 1px 6px;
+        border-radius: 4px;
+        border: 1px solid var(--line-strong);
+        color: var(--mute);
+        font-size: 0.66rem;
+        font-weight: 700;
+        pointer-events: none;
+      }
+      .head-btns { display: inline-flex; gap: 4px; }
+      .icon-btn {
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        border-radius: 9px;
+        border: 0;
+        background: transparent;
+        color: var(--mute);
+        cursor: pointer;
+        transition: background 120ms, color 120ms;
+      }
+      .icon-btn:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+      .icon-btn.close:hover { background: rgba(226, 85, 109, 0.16); color: #ff8094; }
+
+      .body {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        padding: 20px 20px 24px 24px;
+      }
+      .body::-webkit-scrollbar { width: 6px; }
+      .body::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 99px;
+      }
+      .body::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.18); }
+
+      /* ── Mod grid ───────────────────────────── */
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+        gap: 10px;
+      }
+      .card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 14px;
+        border-radius: 11px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        cursor: pointer;
+        animation: cardIn 200ms ease-out both;
+        transition: border-color 140ms, background 140ms;
+      }
+      @keyframes cardIn {
+        from { opacity: 0; transform: translateY(3px); }
+        to { opacity: 1; transform: none; }
+      }
+      .card:hover { border-color: var(--line-strong); background: var(--card-hover); }
+      .card.is-on { border-color: var(--line-accent); background: linear-gradient(180deg, var(--accent-soft), transparent 70%), var(--card); }
+      .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      .card-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .card-icon {
+        width: 44px;
+        height: 44px;
+        display: grid;
+        place-items: center;
+        border-radius: 10px;
+        background: var(--well);
+        border: 1px solid var(--line);
+      }
+      .card-icon img {
+        width: 28px;
+        height: 28px;
+        image-rendering: crisp-edges;
+        image-rendering: pixelated;
+      }
+      .card:not(.is-on) .card-icon img { opacity: 0.6; filter: grayscale(0.5); }
+      .card-ctl { display: inline-flex; align-items: center; gap: 4px; }
+      .badge {
+        padding: 2px 6px;
+        border-radius: 99px;
+        background: var(--accent-soft);
+        color: var(--accent-bright);
+        font-family: var(--font-display);
+        font-size: 0.56rem;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .card-text { min-width: 0; }
+      .card-title {
+        margin: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-family: var(--font-display);
+        font-size: 0.88rem;
+        font-weight: 700;
+        color: var(--text);
+      }
+      .card-desc {
+        margin: 3px 0 0;
+        min-height: 2.5em;
+        color: var(--mute);
+        font-size: 0.74rem;
+        line-height: 1.25;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      /* On/off switch */
+      .switch {
+        position: relative;
+        width: 32px;
+        height: 18px;
+        flex: 0 0 auto;
+        border-radius: 99px;
+        background: rgba(255, 255, 255, 0.12);
+        transition: background 140ms;
+      }
+      .switch::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #d9d6df;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+        transition: transform 160ms cubic-bezier(0.3, 0.7, 0.4, 1), background 140ms;
+      }
+      .is-on > .card-top .switch,
+      .switch.on { background: var(--accent); }
+      .is-on > .card-top .switch::after,
+      .switch.on::after { transform: translateX(14px); background: #fff; }
+      .opt {
+        width: 24px;
+        height: 24px;
+        display: grid;
+        place-items: center;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--mute);
+        cursor: pointer;
+        transition: background 120ms, color 120ms;
+      }
+      .opt:hover { background: rgba(255, 255, 255, 0.1); color: var(--text); }
+      .opt svg.i { width: 14px; height: 14px; }
+
+      /* ── Shaders ────────────────────────────── */
+      .shader-pane { max-width: 660px; }
+      .notice {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 14px;
+        padding: 11px 12px 11px 14px;
+        border-radius: 10px;
+        border: 1px solid var(--line-accent);
+        background: var(--accent-soft);
+        font-size: 0.82rem;
+        line-height: 1.4;
+      }
+      .notice.warn { border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.08); color: #fcd9a0; }
+      .notice span { flex: 1; min-width: 0; }
+      .notice .primary-btn { height: 30px; padding: 0 12px; font-size: 0.78rem; flex: 0 0 auto; }
+      .pack-list {
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: var(--card);
+        overflow: hidden;
+      }
+      .pack {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 14px;
+        border: 0;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+        transition: background 120ms;
+      }
+      .pack + .pack { border-top: 1px solid var(--line); }
+      .pack:hover { background: var(--card-hover); }
+      .pack.on { background: var(--accent-soft); }
+      .radio {
+        width: 16px;
+        height: 16px;
+        flex: 0 0 auto;
+        border-radius: 50%;
+        border: 2px solid var(--line-strong);
+        transition: border-color 120ms, box-shadow 120ms;
+      }
+      .pack.on .radio { border-color: var(--accent); box-shadow: inset 0 0 0 3px var(--bg), inset 0 0 0 8px var(--accent); }
+      .pack-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-weight: 600;
+        font-size: 0.88rem;
+      }
+      .pack-meta { color: var(--mute); font-size: 0.74rem; font-weight: 600; }
+      .pack-actions { display: flex; gap: 8px; margin-top: 14px; }
+      .hint { margin: 14px 2px 0; color: var(--mute); font-size: 0.76rem; line-height: 1.45; }
+      .hint b { color: var(--dim); }
+
+      .empty {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        padding: 80px 8px;
+        color: var(--mute);
+        font-size: 0.88rem;
+      }
+      .empty svg.i { width: 28px; height: 28px; opacity: 0.6; }
+
+      /* ── Settings ───────────────────────────── */
+      .settings-pane { max-width: 660px; }
+      .settings-title {
+        margin: 0 0 8px 2px;
+        color: var(--mute);
+        font-size: 0.66rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+      .settings-group {
+        margin-bottom: 20px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: var(--card);
+        overflow: hidden;
+      }
+      .setting-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 15px 16px;
+      }
+      .setting-row + .setting-row { border-top: 1px solid var(--line); }
+      .setting-icon {
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        border-radius: 9px;
+        background: var(--accent-soft);
+        color: var(--accent-bright);
+      }
+      .setting-text { flex: 1; min-width: 0; }
+      .setting-label {
+        font-family: var(--font-display);
+        font-weight: 700;
+        font-size: 0.9rem;
+      }
+      .setting-desc {
+        margin-top: 2px;
+        color: var(--mute);
+        font-size: 0.78rem;
+        line-height: 1.4;
+      }
+      .setting-ctl { display: inline-flex; align-items: center; gap: 6px; }
+      .key-chip {
+        min-width: 64px;
+        height: 32px;
+        padding: 0 12px;
+        display: inline-grid;
+        place-items: center;
+        border-radius: var(--radius);
+        border: 1px solid var(--line-strong);
+        background: var(--well);
+        color: var(--text);
+        font-family: var(--font-display);
+        font-weight: 700;
+        font-size: 0.78rem;
+      }
+      .key-chip.listen {
+        border-color: var(--accent);
+        color: var(--accent-bright);
+        animation: pulse-key 1s ease infinite;
+      }
+      @keyframes pulse-key {
+        50% { border-color: var(--line-strong); }
+      }
+      .ghost {
+        height: 32px;
+        min-width: 32px;
+        padding: 0 13px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        border-radius: var(--radius);
+        border: 1px solid var(--line-strong);
+        background: transparent;
+        font-weight: 600;
+        font-size: 0.8rem;
+        cursor: pointer;
+        transition: background 120ms, border-color 120ms;
+      }
+      .ghost.sq { padding: 0; font-size: 1.05rem; }
+      .ghost:hover { border-color: var(--line-accent); background: var(--accent-soft); }
+      .ghost .rec-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #ef4444;
+      }
+      .ghost.rec-on {
+        border-color: rgba(239, 68, 68, 0.55);
+        background: rgba(127, 29, 29, 0.45);
+      }
+      .ghost.rec-on .rec-dot { animation: blink 1s steps(2) infinite; }
+      @keyframes blink { 50% { opacity: 0.25; } }
+      .swatch {
+        width: 32px;
+        height: 32px;
+        border-radius: var(--radius);
+        border: 1px solid var(--line-strong);
+        background: var(--accent);
+        box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.25);
+      }
+
+      /* ── Toast ──────────────────────────────── */
+      .toast {
+        position: absolute;
+        left: 50%;
+        bottom: 18px;
+        max-width: calc(100% - 48px);
+        padding: 9px 16px;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        border-radius: 99px;
+        border: 1px solid var(--line-strong);
+        background: rgba(22, 22, 27, 0.96);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+        color: var(--text);
+        font-size: 0.8rem;
+        font-weight: 600;
+        opacity: 0;
+        transform: translate(-50%, 8px);
+        transition: opacity 180ms, transform 180ms;
+        pointer-events: none;
+      }
+      .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+      /* ── About overlay ──────────────────────── */
+      .info-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        background: rgba(0, 0, 0, 0.6);
+        backdrop-filter: blur(2px);
+      }
+      .info-overlay.open { display: flex; }
+      .info-panel {
+        width: min(460px, 100%);
+        padding: 24px;
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--line-strong);
+        background: #131317;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      }
+      .info-panel h2 {
+        margin: 0 0 10px;
+        font-family: var(--font-display);
+        font-size: 1.08rem;
+      }
+      .info-panel p { margin: 0 0 12px; color: var(--dim); font-size: 0.86rem; line-height: 1.5; }
+      .info-panel .primary-btn { margin-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <div class="menu" id="menuRoot">
+        <aside class="side">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>
+            </span>
+            <div>
+              <div class="brand-name">X Client</div>
+              <div class="brand-sub">Mod Menu</div>
+            </div>
+          </div>
+
+          <div class="side-scroll">
+            <div class="side-label first">Mods</div>
+            <div class="nav" id="pills"></div>
+
+            <div class="side-label">Game</div>
+            <nav class="nav" role="tablist">
+              <button class="nav-item tab" data-view="shaders" type="button">
+                <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg>
+                <span class="nav-text">Shaders</span>
+                <span class="dot" id="shaderDot" hidden></span>
+              </button>
+              <button class="nav-item tab" data-view="waypoints" type="button">
+                <svg class="i" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg>
+                <span class="nav-text">Waypoints</span>
+              </button>
+              <button class="nav-item tab" data-view="settings" type="button">
+                <svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+                <span class="nav-text">Settings</span>
+              </button>
+            </nav>
+          </div>
+
+          <div class="side-foot">
+            <div class="profile-head">
+              <span class="side-label">Profile</span>
+              <button class="add-profile" id="saveProfileBtn" type="button" title="Save as new profile">
+                <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+              </button>
+            </div>
+            <div class="profiles" id="profileList"></div>
+            <button class="primary-btn" id="editHudBtn" type="button">
+              <svg class="i" viewBox="0 0 24 24"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"/></svg>
+              Edit HUD Layout
+            </button>
+          </div>
+        </aside>
+
+        <section class="content">
+          <header class="header">
+            <div class="heading">
+              <h1 id="viewTitle">All Mods</h1>
+              <p id="viewSub"></p>
+            </div>
+            <label class="search-wrap" id="modsToolbar">
+              <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
+              <input class="search" id="search" type="search" placeholder="Search mods" spellcheck="false" />
+              <span class="kbd">Ctrl F</span>
+            </label>
+            <div class="head-btns">
+              <button class="icon-btn" id="infoBtn" type="button" title="About">
+                <svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></svg>
+              </button>
+              <button class="icon-btn close" id="closeBtn" type="button" title="Close (Esc)">
+                <svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>
+          </header>
+
+          <div class="body" id="body">
+            <div class="grid" id="grid"></div>
+            <div class="shader-pane" id="shaderPane" hidden>
+              <div class="notice warn" id="shaderProblem" hidden><span></span></div>
+              <div class="notice" id="shaderPending" hidden>
+                <span>Your change applies when you close the menu.</span>
+                <button class="primary-btn" id="shaderApply" type="button">Apply now</button>
+              </div>
+              <div class="pack-list" id="packList"></div>
+              <div class="pack-actions">
+                <button class="ghost" id="shaderOptions" type="button">
+                  <svg class="i" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+                  Pack settings
+                </button>
+              </div>
+              <p class="hint" id="shaderHint"></p>
+            </div>
+            <div class="settings-pane" id="settingsPane" hidden>
+              <h2 class="settings-title">HUD</h2>
+              <div class="settings-group">
+                <div class="setting-row">
+                  <span class="setting-icon"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></span>
+                  <div class="setting-text">
+                    <div class="setting-label">HUD scale</div>
+                    <div class="setting-desc">Resize the whole HUD. Modules can still be sized individually in Edit HUD.</div>
+                  </div>
+                  <div class="setting-ctl">
+                    <button class="ghost sq" id="hudScaleDown" type="button" title="Smaller">−</button>
+                    <span class="key-chip" id="hudScaleLabel">100%</span>
+                    <button class="ghost sq" id="hudScaleUp" type="button" title="Bigger">+</button>
+                  </div>
+                </div>
+              </div>
+
+              <h2 class="settings-title">Controls</h2>
+              <div class="settings-group">
+                <div class="setting-row">
+                  <span class="setting-icon"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></svg></span>
+                  <div class="setting-text">
+                    <div class="setting-label">Menu key</div>
+                    <div class="setting-desc">Only opens this menu while Minecraft is the focused window.</div>
+                  </div>
+                  <div class="setting-ctl">
+                    <span class="key-chip" id="keybindChip">Right Shift</span>
+                    <button class="ghost" id="rebindBtn" type="button">Change</button>
+                  </div>
+                </div>
+              </div>
+
+              <h2 class="settings-title">Capture &amp; look</h2>
+              <div class="settings-group">
+                <div class="setting-row">
+                  <span class="setting-icon"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></span>
+                  <div class="setting-text">
+                    <div class="setting-label">Gameplay recording</div>
+                    <div class="setting-desc">Capture your game window to the launcher's recordings folder.</div>
+                  </div>
+                  <div class="setting-ctl">
+                    <button class="ghost" id="recordBtn" type="button"><span class="rec-dot"></span><span id="recordLabel">Record</span></button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <span class="setting-icon"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/></svg></span>
+                  <div class="setting-text">
+                    <div class="setting-label">Accent color</div>
+                    <div class="setting-desc">Follows your launcher theme. Change it in the launcher's Settings.</div>
+                  </div>
+                  <div class="setting-ctl"><span class="swatch" aria-hidden="true"></span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="toast" id="toast"></div>
+        </section>
+
+        <div class="info-overlay" id="infoOverlay">
+          <div class="info-panel">
+            <h2>X Client menu</h2>
+            <p>Toggle live HUD modules instantly. Fonts replace Minecraft’s in-game typeface via a resource pack (F3+T reloads if needed).</p>
+            <p>Use Edit HUD Layout to drag modules in-game. Esc saves. The menu key never fires while you are tabbed into the launcher or another app.</p>
+            <button class="primary-btn" id="infoClose" type="button">Got it</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const api = window.xclientOverlay;
+      const hudApi = window.xclientHud || {};
+      let view = 'mods';
+      let filter = 'all';
+      let query = '';
+      let lastToast = '';
+      let toastTimer = 0;
+      let animateCards = true;
+      let state = {
+        live: [],
+        fonts: { id: 'minecraft', fonts: [] },
+        hudProfiles: [{ id: 'main', name: 'Main' }],
+        activeHudProfileId: 'main',
+        toast: '',
+        menuKey: { keycode: 54, label: 'Right Shift', rebinding: false },
+        hudScale: 1,
+      };
+
+      function pixelIcon(id) {
+        const file = id === 'font' ? 'font' : id;
+        return '<img src="./icons/' + file + '.png" alt="" width="40" height="40" />';
+      }
+
+      const ICON = {
+        all: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+        new: '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/>',
+        hud: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h4M7 13h2"/>',
+        visuals: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+        server: '<rect x="4" y="4" width="16" height="7" rx="1.5"/><rect x="4" y="13" width="16" height="7" rx="1.5"/><path d="M8 7.5h.01M8 16.5h.01"/>',
+        fonts: '<path d="M5 19L11 5h2l6 14M8 14h8"/>',
+        empty: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
+        gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>',
+      };
+      const svg = (name) => '<svg class="i" viewBox="0 0 24 24">' + ICON[name] + '</svg>';
+
+      const PILLS = [
+        { id: 'all', label: 'All', title: 'All Mods' },
+        { id: 'new', label: 'New', title: 'New Mods' },
+        { id: 'hud', label: 'HUD', title: 'HUD Mods' },
+        { id: 'visuals', label: 'Visuals', title: 'Visual Mods' },
+        { id: 'server', label: 'Server', title: 'Server Mods' },
+        { id: 'fonts', label: 'Fonts', title: 'Fonts' },
+      ];
+
+      function shortTitle(title) {
+        return String(title || '').replace(/^Show\s+/i, '').replace(/\s+HUD$/i, '').trim();
+      }
+
+      function shortDesc(desc) {
+        return String(desc || '')
+          .replace(/\s*Works instantly\.?\s*$/i, '')
+          // Implementation notes the player doesn't need.
+          .replace(/\s*\([^)]*\)/g, '')
+          .replace(/^In-game (?:Fabric )?/i, '')
+          .replace(/\s+(?:on the )?in-game(?: HUD)?(?=\.|$)/i, '')
+          .replace(/^\w/, (c) => c.toUpperCase())
+          .trim();
+      }
+
+      function setToast(text) {
+        const el = document.getElementById('toast');
+        if (!text) return;
+        el.textContent = text;
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+      }
+
+      function matchesQuery(c) {
+        const q = query.trim().toLowerCase();
+        return !q || c.title.toLowerCase().includes(q) || (c.desc || '').toLowerCase().includes(q);
+      }
+
+      function liveItems(f) {
+        let items = (state.live || []).map(liveCard);
+        if (f === 'hud') items = items.filter((c) => c.category === 'hud');
+        if (f === 'visuals') items = items.filter((c) => c.category === 'visuals');
+        if (f === 'server') items = items.filter((c) => c.category === 'server');
+        if (f === 'new') items = items.filter((c) => c.isNew);
+        return items;
+      }
+
+      function waypointItems() {
+        return (state.live || [])
+          .filter((i) => i.category === 'server' || i.id === 'waypoints' || i.id === 'death_waypoints')
+          .map(liveCard);
+      }
+
+      function currentCards() {
+        if (view === 'waypoints') return waypointItems().filter(matchesQuery);
+        if (filter === 'fonts') return fontCards().filter(matchesQuery);
+        return liveItems(filter).filter(matchesQuery);
+      }
+
+      function liveCard(item) {
+        return {
+          kind: 'live',
+          id: item.id,
+          title: shortTitle(item.title),
+          desc: shortDesc(item.description),
+          enabled: Boolean(item.enabled),
+          category: item.category || 'hud',
+          isNew: Boolean(item.isNew),
+          canAdjust: Boolean(item.adjustable),
+        };
+      }
+
+      function fontCards() {
+        const active = state.fonts && state.fonts.id;
+        return ((state.fonts && state.fonts.fonts) || [])
+          .filter((f) => f.available !== false)
+          .map((f) => ({
+            kind: 'font',
+            id: f.id,
+            title: String(f.title || f.id),
+            desc: f.id === active ? 'Active in-game font' : 'In-game font',
+            enabled: f.id === active,
+            canAdjust: false,
+          }));
+      }
+
+      function renderProfiles() {
+        const box = document.getElementById('profileList');
+        box.innerHTML = '';
+        (state.hudProfiles || []).forEach((p) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'profile' + (p.id === state.activeHudProfileId ? ' on' : '');
+          btn.textContent = p.name;
+          btn.title = p.name;
+          btn.onclick = () => api.loadHudProfile && api.loadHudProfile(p.id);
+          box.appendChild(btn);
+        });
+      }
+
+      function renderPills() {
+        const el = document.getElementById('pills');
+        el.innerHTML = '';
+        PILLS.forEach((p) => {
+          const items = p.id === 'fonts' ? fontCards() : liveItems(p.id);
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'nav-item' + (view === 'mods' && filter === p.id ? ' on' : '');
+          b.innerHTML = svg(p.id) + '<span class="nav-text"></span><span class="count"></span>';
+          b.querySelector('.nav-text').textContent = p.label;
+          b.querySelector('.count').textContent = String(items.length);
+          b.onclick = () => {
+            view = 'mods';
+            filter = p.id;
+            animateCards = true;
+            render();
+          };
+          el.appendChild(b);
+        });
+      }
+
+      function toggleCard(card) {
+        if (card.kind === 'font') api.setFont && api.setFont(card.id);
+        else api.toggleLive(card.id, !card.enabled);
+      }
+
+      function renderHeading(cards) {
+        const title = document.getElementById('viewTitle');
+        const sub = document.getElementById('viewSub');
+        if (view === 'settings') {
+          title.textContent = 'Settings';
+          sub.textContent = 'Menu, HUD and capture preferences';
+          return;
+        }
+        if (view === 'shaders') {
+          title.textContent = 'Shaders';
+          sub.innerHTML = 'Active: <b></b>';
+          sub.querySelector('b').textContent = shaders && shaders.active ? packLabel(shaders.active) : 'Off';
+          return;
+        }
+        if (view === 'waypoints') title.textContent = 'Waypoints';
+        else title.textContent = (PILLS.find((p) => p.id === filter) || PILLS[0]).title;
+        if (view === 'mods' && filter === 'fonts') {
+          const active = fontCards().find((f) => f.enabled);
+          sub.innerHTML = 'Active font: <b></b>';
+          sub.querySelector('b').textContent = active ? active.title : 'Minecraft';
+          return;
+        }
+        const on = cards.filter((c) => c.enabled).length;
+        sub.innerHTML = '<b>' + on + '</b> of ' + cards.length + ' enabled';
+      }
+
+      function renderCards() {
+        const grid = document.getElementById('grid');
+        grid.innerHTML = '';
+        const cards = currentCards();
+        renderHeading(cards);
+        if (!cards.length) {
+          grid.innerHTML =
+            '<div class="empty">' + svg('empty') + '<span>' +
+            (query.trim() ? 'No mods match your search.' : 'Nothing in this category.') +
+            '</span></div>';
+          return;
+        }
+        cards.forEach((card, idx) => {
+          const el = document.createElement('article');
+          el.className = 'card' + (card.enabled ? ' is-on' : '');
+          el.tabIndex = 0;
+          el.setAttribute('role', 'switch');
+          el.setAttribute('aria-checked', String(card.enabled));
+          if (animateCards) el.style.animationDelay = Math.min(idx * 12, 200) + 'ms';
+          else el.style.animation = 'none';
+          el.innerHTML =
+            '<div class="card-top">' +
+            '<div class="card-icon">' + pixelIcon(card.kind === 'font' ? 'font' : card.id) + '</div>' +
+            '<div class="card-ctl">' +
+            (card.isNew ? '<span class="badge">New</span>' : '') +
+            (card.canAdjust ? '<button type="button" class="opt" title="Edit on HUD">' + svg('gear') + '</button>' : '') +
+            '<span class="switch" aria-hidden="true"></span>' +
+            '</div></div>' +
+            '<div class="card-text"><h3 class="card-title"></h3><p class="card-desc"></p></div>';
+          el.querySelector('.card-title').textContent = card.title;
+          el.querySelector('.card-desc').textContent = card.desc || '';
+          el.title = card.desc ? card.title + ': ' + card.desc : card.title;
+          el.onclick = () => toggleCard(card);
+          el.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              toggleCard(card);
+            }
+          };
+          const opt = el.querySelector('.opt');
+          if (opt) {
+            opt.onclick = (e) => {
+              e.stopPropagation();
+              if (api.hudAdjust) api.hudAdjust(card.id);
+            };
+          }
+          grid.appendChild(el);
+        });
+        animateCards = false;
+      }
+
+      function hudScalePct() {
+        const n = Number(state.hudScale);
+        if (!Number.isFinite(n)) return 100;
+        return Math.round(Math.min(2, Math.max(0.5, n)) * 100);
+      }
+
+      function syncHudScale() {
+        const label = document.getElementById('hudScaleLabel');
+        if (label) label.textContent = hudScalePct() + '%';
+      }
+
+      function nudgeGlobalHudScale(delta) {
+        const next = Math.min(200, Math.max(50, hudScalePct() + delta));
+        state.hudScale = next / 100;
+        syncHudScale();
+        // setGlobalHudScale lives on the HUD bridge, not xclientOverlay.
+        const setScale = api.setGlobalHudScale || hudApi.setGlobalHudScale;
+        if (setScale) setScale(next / 100);
+      }
+
+      function syncKeybind() {
+        const chip = document.getElementById('keybindChip');
+        const btn = document.getElementById('rebindBtn');
+        const mk = state.menuKey || {};
+        const listening = Boolean(mk.rebinding);
+        chip.textContent = listening ? 'Press a key…' : (mk.label || 'Right Shift');
+        chip.classList.toggle('listen', listening);
+        btn.textContent = listening ? 'Cancel' : 'Change';
+      }
+
+      // ── Shaders ──
+      let shaders = null;
+      let shaderPending = false;
+
+      function packLabel(name) {
+        return String(name || '')
+          .replace(/\.zip$/i, '')
+          .replace(/[_+]+/g, ' ')
+          .trim();
+      }
+
+      function fmtSize(bytes) {
+        if (!bytes) return 'Folder';
+        return bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB';
+      }
+
+      async function loadShaders() {
+        if (!api.listShaders) return;
+        try {
+          shaders = await api.listShaders();
+        } catch {
+          shaders = { packs: [], active: null, irisInstalled: false, problem: 'Could not read shader packs.' };
+        }
+        if (view === 'shaders') render();
+      }
+
+      async function pickShader(name) {
+        if (!api.setShader || !shaders) return;
+        // Optimistic, so the list reacts instantly; main confirms below.
+        shaders.active = name;
+        renderShaders();
+        renderHeading([]);
+        const res = await api.setShader(name);
+        if (res && res.shaders) shaders = res.shaders;
+        shaderPending = Boolean(res && res.ok && res.pending);
+        render();
+      }
+
+      function renderShaders() {
+        const s = shaders || { packs: [], active: null, irisInstalled: true, problem: '' };
+        const list = document.getElementById('packList');
+        list.innerHTML = '';
+        const rows = [{ name: null, label: 'Off', meta: 'Vanilla graphics' }].concat(
+          (s.packs || []).map((p) => ({ name: p.name, label: packLabel(p.name), meta: fmtSize(p.size) })),
+        );
+        rows.forEach((r) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          const on = (s.active || null) === r.name;
+          b.className = 'pack' + (on ? ' on' : '');
+          b.setAttribute('role', 'radio');
+          b.setAttribute('aria-checked', String(on));
+          b.innerHTML = '<span class="radio"></span><span class="pack-name"></span><span class="pack-meta"></span>';
+          b.querySelector('.pack-name').textContent = r.label;
+          b.querySelector('.pack-meta').textContent = r.meta;
+          b.title = r.name || 'Shaders off';
+          b.onclick = () => {
+            if (!on) void pickShader(r.name);
+          };
+          list.appendChild(b);
+        });
+
+        const problem = document.getElementById('shaderProblem');
+        let warn = s.problem || '';
+        if (!warn && s.active && !s.irisInstalled) warn = 'Iris loads on your next launch. Restart Minecraft to see shaders.';
+        problem.hidden = !warn;
+        problem.querySelector('span').textContent = warn;
+        document.getElementById('shaderPending').hidden = !shaderPending;
+        document.getElementById('shaderOptions').hidden = !(s.active && s.irisInstalled);
+        document.getElementById('shaderDot').hidden = !shaderPending;
+        const hint = document.getElementById('shaderHint');
+        hint.innerHTML = s.packs && s.packs.length
+          ? 'Add or download more packs in the launcher’s <b>Shaders</b> tab. <b>Pack settings</b> opens Iris’s own screen for quality, shadows and more.'
+          : 'No shader packs yet. Add or download some in the launcher’s <b>Shaders</b> tab.';
+      }
+
+      function render() {
+        document.querySelectorAll('.tab').forEach((t) => {
+          t.classList.toggle('on', t.dataset.view === view);
+        });
+        const settings = view === 'settings';
+        const shaderView = view === 'shaders';
+        document.getElementById('modsToolbar').hidden = settings || shaderView;
+        document.getElementById('grid').hidden = settings || shaderView;
+        document.getElementById('settingsPane').hidden = !settings;
+        document.getElementById('shaderPane').hidden = !shaderView;
+        renderPills();
+        if (settings) renderHeading([]);
+        else if (shaderView) {
+          renderShaders();
+          renderHeading([]);
+        } else renderCards();
+        renderProfiles();
+        syncKeybind();
+        syncHudScale();
+        if (state.toast && state.toast !== lastToast) setToast(state.toast);
+        lastToast = state.toast || '';
+      }
+
+      document.querySelectorAll('.tab').forEach((t) => {
+        t.onclick = () => {
+          view = t.dataset.view;
+          animateCards = true;
+          document.getElementById('body').scrollTop = 0;
+          if (view === 'shaders') void loadShaders();
+          render();
+        };
+      });
+      document.getElementById('shaderApply').onclick = () => api.hide();
+      document.getElementById('shaderOptions').onclick = () => {
+        if (api.openShaderOptions) void api.openShaderOptions();
+      };
+      // The menu window is reused between opens: anything pending was applied on close.
+      window.addEventListener('focus', () => {
+        shaderPending = false;
+        if (view === 'shaders') void loadShaders();
+        else document.getElementById('shaderDot').hidden = true;
+      });
+      document.getElementById('search').oninput = (e) => {
+        query = e.target.value || '';
+        render();
+      };
+      document.getElementById('closeBtn').onclick = () => api.hide();
+      document.getElementById('infoBtn').onclick = () => document.getElementById('infoOverlay').classList.add('open');
+      document.getElementById('infoClose').onclick = () => document.getElementById('infoOverlay').classList.remove('open');
+      document.getElementById('infoOverlay').onclick = (e) => {
+        if (e.target.id === 'infoOverlay') e.currentTarget.classList.remove('open');
+      };
+      document.getElementById('saveProfileBtn').onclick = () => api.saveHudProfile && api.saveHudProfile();
+      document.getElementById('editHudBtn').onclick = () => {
+        const first = (state.live || []).find((i) => i.adjustable && i.enabled) || (state.live || []).find((i) => i.adjustable);
+        if (api.hudAdjust) api.hudAdjust(first ? first.id : 'fps');
+      };
+      document.getElementById('hudScaleDown').onclick = () => nudgeGlobalHudScale(-5);
+      document.getElementById('hudScaleUp').onclick = () => nudgeGlobalHudScale(5);
+      document.getElementById('rebindBtn').onclick = () => {
+        if (state.menuKey && state.menuKey.rebinding) api.cancelRebind();
+        else api.beginRebind();
+      };
+
+      const recordBtn = document.getElementById('recordBtn');
+      const recordLabel = document.getElementById('recordLabel');
+      const syncRecordBtn = async () => {
+        if (!api.getRecordingState) return;
+        try {
+          const st = await api.getRecordingState();
+          const live = Boolean(st && st.recording);
+          recordLabel.textContent = live ? 'Stop' : 'Record';
+          recordBtn.classList.toggle('rec-on', live);
+        } catch { /* ignore */ }
+      };
+      recordBtn.onclick = () => {
+        if (api.toggleRecording) void api.toggleRecording().then(() => syncRecordBtn());
+      };
+      // Only poll while the menu is up (it takes focus on show). backgroundThrottling
+      // is off for this window, so an always-on interval kept IPC'ing while hidden.
+      let recordPoll = null;
+      const startRecordPoll = () => {
+        void syncRecordBtn();
+        if (!recordPoll) recordPoll = setInterval(() => void syncRecordBtn(), 800);
+      };
+      const stopRecordPoll = () => {
+        if (recordPoll) clearInterval(recordPoll);
+        recordPoll = null;
+      };
+      window.addEventListener('focus', startRecordPoll);
+      window.addEventListener('blur', stopRecordPoll);
+      if (document.hasFocus()) startRecordPoll();
+      else void syncRecordBtn();
+
+      window.addEventListener('keydown', (e) => {
+        if (state.menuKey && state.menuKey.rebinding) {
+          e.preventDefault();
+          if (e.key === 'Escape') { api.cancelRebind(); return; }
+          if (!e.repeat && api.applyRebind) void api.applyRebind({ code: e.code });
+          return;
+        }
+        if ((e.ctrlKey && e.key.toLowerCase() === 'f') || (e.key === '/' && document.activeElement.id !== 'search')) {
+          e.preventDefault();
+          if (view !== 'mods') { view = 'mods'; render(); }
+          document.getElementById('search').focus();
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          const info = document.getElementById('infoOverlay');
+          const search = document.getElementById('search');
+          if (info.classList.contains('open')) info.classList.remove('open');
+          else if (document.activeElement === search && search.value) {
+            search.value = '';
+            query = '';
+            render();
+          } else api.hide();
+        }
+      });
+
+      api.onState((next) => {
+        state = { ...state, ...(next || {}) };
+        render();
+      });
+      api.requestState();
+    </script>
+  </body>
+</html>

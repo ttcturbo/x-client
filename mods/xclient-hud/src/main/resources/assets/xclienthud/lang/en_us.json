@@ -1,0 +1,9 @@
+{
+  "key.xclienthud.menu": "Open Mod Menu",
+  "key.xclienthud.edit": "Edit HUD Layout",
+  "key.xclienthud.waypoint_add": "Add Waypoint",
+  "key.xclienthud.zoom": "Zoom",
+  "key.xclienthud.freelook": "Free Look",
+  "key.xclienthud.snaplook": "Snap Look",
+  "key.category.xclienthud.modules": "X Client"
+}

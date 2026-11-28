@@ -1,0 +1,55 @@
+[
+  {
+    "id": "x-client",
+    "title": "X Client",
+    "file": "x-client.png"
+  },
+  {
+    "id": "anim-aurora",
+    "title": "Aurora",
+    "file": "anim-aurora.png",
+    "animated": true
+  },
+  {
+    "id": "anim-nebula",
+    "title": "Nebula",
+    "file": "anim-nebula.png",
+    "animated": true
+  },
+  {
+    "id": "anim-lava",
+    "title": "Lava Flow",
+    "file": "anim-lava.png",
+    "animated": true
+  },
+  {
+    "id": "anim-tide",
+    "title": "Tide",
+    "file": "anim-tide.png",
+    "animated": true
+  },
+  {
+    "id": "anim-sunset",
+    "title": "Sunset",
+    "file": "anim-sunset.png",
+    "animated": true
+  },
+  {
+    "id": "anim-neon",
+    "title": "Neon Pulse",
+    "file": "anim-neon.png",
+    "animated": true
+  },
+  {
+    "id": "anim-frost",
+    "title": "Frost",
+    "file": "anim-frost.png",
+    "animated": true
+  },
+  {
+    "id": "anim-void",
+    "title": "Void Pulse",
+    "file": "anim-void.png",
+    "animated": true
+  }
+]

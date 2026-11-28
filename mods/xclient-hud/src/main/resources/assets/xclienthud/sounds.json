@@ -1,0 +1,81 @@
+{
+  "chat_key": {
+    "replace": true,
+    "sounds": [
+      {
+        "name": "xclienthud:chat_key_a",
+        "volume": 1
+      },
+      {
+        "name": "xclienthud:chat_key_b",
+        "volume": 1
+      },
+      {
+        "name": "xclienthud:chat_key_c",
+        "volume": 1
+      },
+      {
+        "name": "xclienthud:chat_key_d",
+        "volume": 1
+      },
+      {
+        "name": "xclienthud:chat_key_bs",
+        "volume": 0.9
+      }
+    ]
+  },
+  "crystal_pop": {
+    "replace": true,
+    "sounds": [
+      {
+        "name": "xclienthud:crystal_pop",
+        "volume": 1
+      }
+    ]
+  },
+  "anchor_pop": {
+    "replace": true,
+    "sounds": [
+      {
+        "name": "xclienthud:anchor_pop",
+        "volume": 1
+      }
+    ]
+  },
+  "anchor_charge": {
+    "replace": true,
+    "sounds": [
+      {
+        "name": "xclienthud:anchor_charge",
+        "volume": 1
+      }
+    ]
+  },
+  "crystal_pop_classic": {
+    "replace": true,
+    "sounds": [
+      {
+        "name": "xclienthud:crystal_pop_classic",
+        "volume": 1
+      }
+    ]
+  },
+  "anchor_pop_classic": {
+    "replace": true,
+    "sounds": [
+      {
+        "name": "xclienthud:anchor_pop_classic",
+        "volume": 1
+      }
+    ]
+  },
+  "anchor_charge_classic": {
+    "replace": true,
+    "sounds": [
+      {
+        "name": "xclienthud:anchor_charge_classic",
+        "volume": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+# Notices for X Client
+
+X Client is free software.
+
+## Primary license
+
+This project is licensed under the **GNU General Public License v3.0 only** (GPL-3.0-only).
+See the root `LICENSE` file.
+
+## Tung Tung Sahur mod (`mods/tung-sahur`)
+
+The two character models are third-party works under the Creative Commons Attribution 4.0 licence
+(http://creativecommons.org/licenses/by/4.0/), adapted by `mods/tung-sahur/tools/blender/import_models.py`
+(cut into body parts, posed, decimated, texture re-baked, mouth/teeth added, recoloured):
+
+- This work is based on "Tung Tung Tung Sahur"
+  (https://sketchfab.com/3d-models/tung-tung-tung-sahur-a45d71f5adc248fca29c3394d0dcf3d7) by sg6809310
+  (https://sketchfab.com/sg6809310) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+- This work is based on "Alien (A-Pose)" (https://sketchfab.com/3d-models/alien-a-pose-e5c1eb7795884ca4baff6e937d8749d0)
+  by kril (https://sketchfab.com/krrril_) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+The same credits ship inside the jar (`assets/tungsahur/CREDITS.txt`) and in the mod description. No third-party
+sound file is bundled; the sounds are vanilla Minecraft sound events. `mods/tung-sahur/src/stubs` contains
+compile-only interface copies of the Mod Menu and Simple Voice Chat plugin APIs; they are not shipped in the jar.

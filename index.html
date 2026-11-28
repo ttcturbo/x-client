@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="./x-client-logo.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>X Client</title>
+    <!-- Critical shell colors before CSS/JS, prevents white flash / FOUC -->
+    <style>
+      html, body, #root {
+        height: 100%;
+        margin: 0;
+        background: #08080a;
+        color: #f4f4f6;
+        overflow: hidden;
+      }
+    </style>
+    <link rel="stylesheet" href="./fonts/fonts.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,57 @@
+# Dependencies / build
+node_modules/
+dist/
+release/
+build/
+build-out/
+build-fresh/
+*.tsbuildinfo
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Electron / local installs
+*.exe
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+Thumbs.db
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.pem
+ms-account.json
+
+electron/cape-upload.key
+*.key
+.dev.vars
+.wrangler/
+launcher-state.json
+
+# Packaging scratch output and compiled mod classes
+build-staging*/
+mods/*/build/
+mods/*/run/
+mods/*/.gradle/
+
+# Tung Tung Sahur mod: Gradle state and dev-client run folders
+mods/tung-sahur/.gradle/
+mods/tung-sahur/versions/*/run/
+
+# Local only: old Prism launcher tree, editor/agent config, backups
+launcher/
+.claude/
+.cursor/
+.local/

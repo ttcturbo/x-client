@@ -1,0 +1,108 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}" apply false
+}
+
+// Each folder in versions/ builds one jar for one Minecraft version.
+// src/main is shared by every version; versions/<mc>/src/main/java holds the files that differ for that version
+// (a file there replaces the same-path file from src/main/java).
+subprojects {
+	// Minecraft 1.21.11 and older are obfuscated and need remapping; 26.1+ ships unobfuscated.
+	def obfuscated = project.property('obfuscated').toBoolean()
+	apply plugin: obfuscated ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom'
+
+	def javaVersion = project.property('java_version') as int
+
+	version = "${rootProject.mod_version}+mc${project.minecraft_version}"
+	group = rootProject.maven_group
+	base { archivesName = "tung-sahur" }
+
+	def overlay = file('src/main/java')
+	def overlayPath = overlay.toPath()
+	def replaced = overlay.exists()
+		? fileTree(overlay).collect { overlayPath.relativize(it.toPath()).toString().replace(File.separatorChar, '/' as char) } as Set
+		: [] as Set
+
+	sourceSets {
+		main {
+			java.srcDirs = [rootProject.file('src/main/java'), rootProject.file('src/stubs/java'), overlay]
+			java.exclude { el -> !el.file.toPath().startsWith(overlayPath) && replaced.contains(el.relativePath.pathString) }
+			resources.srcDirs = [rootProject.file('src/main/resources')]
+		}
+	}
+
+	dependencies {
+		minecraft "com.mojang:minecraft:${project.minecraft_version}"
+		if (obfuscated) {
+			mappings loom.officialMojangMappings()
+			modImplementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+			modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+		} else {
+			implementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+			implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+		}
+	}
+
+	processResources {
+		def props = [
+			version: project.version,
+			minecraft_range: project.minecraft_range,
+			java_version: javaVersion
+		]
+		inputs.properties props
+		filesMatching(["fabric.mod.json", "tungsahur.mixins.json"]) {
+			expand props
+		}
+	}
+
+	// src/stubs holds compile-only copies of the Mod Menu and Simple Voice Chat API interfaces we implement;
+	// the real ones come from those mods at runtime, so the copies never go in the jar.
+	tasks.named('jar') {
+		exclude 'com/terraformersmc/**', 'de/maxhenkel/**'
+	}
+
+	tasks.withType(JavaCompile).configureEach {
+		it.options.release = javaVersion
+		it.options.encoding = "UTF-8"
+	}
+
+	java {
+		sourceCompatibility = JavaVersion.toVersion(javaVersion)
+		targetCompatibility = JavaVersion.toVersion(javaVersion)
+	}
+
+	// Collect every version's jar into the root build/libs folder.
+	def collect = tasks.register('collectJar', Copy) {
+		from(obfuscated ? tasks.named('remapJar') : tasks.named('jar'))
+		into rootProject.layout.buildDirectory.dir('libs')
+	}
+	tasks.named('build') { finalizedBy collect }
+}
+
+// Local in-game testing only: `gradlew :<mc>:runClient -Pharness=<dir>` adds a throwaway test mod from <dir>/src and
+// <dir>/res to the dev client. Never part of a normal build.
+if (gradle.startParameter.projectProperties.containsKey('harness')) {
+	subprojects {
+		def h = file(gradle.startParameter.projectProperties.get('harness'))
+		sourceSets {
+			harness {
+				java.srcDirs = [new File(h, 'src')]
+				resources.srcDirs = [new File(h, 'res')]
+				compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+				runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+			}
+		}
+		loom {
+			mods {
+				tungsahur { sourceSet sourceSets.main }
+				xtest { sourceSet sourceSets.harness }
+			}
+			runs {
+				client {
+					source sourceSets.harness
+					programArgs '--width', '1280', '--height', '720'
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,6 @@
+Tung Tung Sahur mod - model credits
+
+This work is based on "Tung Tung Tung Sahur" (https://sketchfab.com/3d-models/tung-tung-tung-sahur-a45d71f5adc248fca29c3394d0dcf3d7)
+by sg6809310 (https://sketchfab.com/sg6809310) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+Changes: cut into body parts, posed for Minecraft, decimated, texture re-baked and downsized, mouth added.

@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "com.xclienttitle.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "GuiMixin",
+    "GuiGraphicsAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

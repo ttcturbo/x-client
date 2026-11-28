@@ -1,0 +1,238 @@
+/* Loaded after index.css. Sharp corners, flat colour, hard 1-2px shadows
+   instead of soft glow, no gradient blobs or pill badges. Pixel font for headings. */
+
+@font-face {
+  font-family: 'XPixel';
+  src: url('/fonts/pixel.ttf') format('truetype');
+  font-display: block;
+}
+
+:root {
+  --font-display: 'XPixel', 'Segoe UI', sans-serif;
+  --font-body: 'Segoe UI', 'Source Sans 3', system-ui, sans-serif;
+  --font-pixel: 'XPixel', monospace;
+
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius: 3px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
+  --radius-xl: 5px;
+  --radius-pill: 3px;
+
+  --inner-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-sm: 0 1px 0 rgba(0, 0, 0, 0.6);
+  --shadow: 0 2px 0 rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 3px 0 rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.5);
+  --shadow-glow: 0 0 0 transparent;
+  --accent-glow: transparent;
+  --purple-glow: transparent;
+
+  --bg-void: #0a0a0b;
+  --bg-deep: #0d0d0e;
+  --bg-base: #101011;
+  --bg-panel: #141415;
+  --bg-elevated: #1b1b1d;
+  --bg-hover: #242427;
+  --line-subtle: #1d1d20;
+  --line: #27272b;
+  --line-strong: #3a3a40;
+
+  --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+/* No glassy blur anywhere: solid scrims read as a real desktop app */
+*,
+*::before,
+*::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Pixel font only renders crisp at whole multiples, keep it un-smoothed */
+h1,
+h2,
+h3,
+.btn-play,
+.btn-close-game {
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+  letter-spacing: 0 !important;
+}
+
+/* ---------- Buttons: flat block with a pressed-in bottom edge ---------- */
+.btn {
+  transition: background 0.08s linear, border-color 0.08s linear, color 0.08s linear;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn-primary,
+.btn-play {
+  background: var(--accent);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.btn-primary:hover:not(:disabled),
+.btn-play:hover:not(:disabled),
+.btn-close-game:hover:not(:disabled) {
+  transform: none;
+  filter: none;
+  background: var(--accent-bright);
+}
+
+.btn-close-game:hover:not(:disabled) {
+  background: #ff5470;
+}
+
+.btn-play,
+.btn-close-game {
+  font-weight: 400;
+  font-size: 1.05rem;
+  padding: 10px 24px 12px;
+}
+
+.btn-primary:active:not(:disabled),
+.btn-play:active:not(:disabled) {
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+
+/* ---------- Home hero: plain stage, no glow blobs or synthwave grid ---------- */
+.hero-panel.hero-home {
+  background: var(--bg-panel);
+}
+
+.hero-home-bg::before,
+.hero-home-glow,
+.hero-home-floor {
+  display: none;
+}
+
+.hero-x {
+  animation: heroXIn 0.3s var(--ease-out) both;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* Logo becomes a flat stamp in the corner of the stage, not a glowing centrepiece */
+.hero-home .hero-x {
+  left: auto;
+  right: -6%;
+  top: 30%;
+  width: min(62%, 480px);
+  max-height: none;
+  transform: translate(0, -50%) rotate(-8deg);
+  animation: none;
+}
+
+.hero-home .hero-x-svg {
+  opacity: 0.09;
+}
+
+.hero-home .hero-x-svg path {
+  fill: var(--accent);
+  stroke: none;
+}
+
+.hero-home .hero-x-svg g path {
+  fill: var(--bg-panel);
+}
+
+.hero-x-svg,
+.brand-mark-x .hero-x-svg {
+  filter: none;
+}
+
+.hero-wordmark-x {
+  text-shadow: none;
+}
+
+.hero-panel h2 {
+  font-weight: 400;
+  line-height: 1;
+}
+
+.hero-kicker {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+  font-size: 0.85rem !important;
+  color: var(--text-dim) !important;
+}
+
+/* ---------- Sidebar brand ---------- */
+.brand-mark {
+  background: var(--accent);
+  border: 0;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.3);
+  color: var(--on-accent);
+}
+
+.brand-text h1 {
+  font-weight: 400;
+}
+
+/* ---------- Section labels: sentence case, no tracking (was tiny spaced-out caps) ---------- */
+.nav-label,
+.picker label,
+.select-group-label,
+.hero-playtime-label,
+.server-field span,
+.server-join-label,
+.settings-subhead,
+.settings-crosshair-preview-label,
+.skins-recent-label,
+.sk-now-label,
+.sk-section-label,
+.shots-section-label,
+.incompat-kicker,
+.tag,
+.titlebar-title {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  font-size: 0.74rem !important;
+  font-weight: 600 !important;
+}
+
+.nav-label::first-letter,
+.picker label::first-letter,
+.select-group-label::first-letter,
+.hero-playtime-label::first-letter,
+.server-join-label::first-letter,
+.settings-subhead::first-letter,
+.skins-recent-label::first-letter,
+.sk-now-label::first-letter,
+.sk-section-label::first-letter,
+.shots-section-label::first-letter,
+.incompat-kicker::first-letter {
+  text-transform: uppercase;
+}
+
+/* ---------- Leftover glows ---------- */
+.titlebar-rec-dot,
+.dot,
+.dot.launching,
+.dot.running {
+  box-shadow: none;
+}
+
+.play-peek,
+.x-load-simple-mark .hero-x-svg {
+  filter: none;
+}
+
+.search:focus-within {
+  box-shadow: none;
+  border-color: var(--accent);
+}
+
+/* Loading screen X: flat, same as the sidebar mark */
+.x-load-simple-mark .hero-x-svg path {
+  stroke: none;
+}

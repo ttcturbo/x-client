@@ -1,0 +1,87 @@
+{
+  "name": "x-client",
+  "private": false,
+  "version": "1.0.25",
+  "description": "X Client, the Minecraft launcher",
+  "author": "X Client",
+  "license": "GPL-3.0-only",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "node electron/assets/fonts/bakePixelFont.cjs && tsc -b && vite build",
+    "lint": "oxlint",
+    "build:title-mod": "node mods/xclient-title/build.cjs",
+    "preview": "vite preview",
+    "electron:dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "dist": "npm run build && electron-builder --win",
+    "dist:portable": "npm run build && electron-builder --win portable"
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.0",
+    "discord-rpc": "^4.0.1",
+    "ffmpeg-static": "^5.3.0",
+    "minecraft-launcher-core": "^3.18.2",
+    "msmc": "^5.0.5",
+    "prismarine-nbt": "^2.8.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "skinview3d": "^3.4.2",
+    "uiohook-napi": "^1.5.5"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.0.8",
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "^24.13.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.3",
+    "concurrently": "^9.2.1",
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12",
+    "oxlint": "^1.71.0",
+    "png-to-ico": "^2.1.8",
+    "typescript": "~6.0.2",
+    "vite": "^8.1.1",
+    "wait-on": "^8.0.4"
+  },
+  "build": {
+    "appId": "com.xclient.launcher",
+    "productName": "X Client",
+    "copyright": "Copyright © X Client",
+    "directories": {
+      "output": "build",
+      "buildResources": "resources"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "public/x-client-logo.png",
+        "to": "x-client-logo.png"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "resources/icon.ico",
+      "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "X-Client.exe"
+    },
+    "asarUnpack": [
+      "**/node_modules/uiohook-napi/**/*",
+      "**/node_modules/ffmpeg-static/**/*"
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+	"schemaVersion": 1,
+	"id": "tungsahur",
+	"version": "${version}",
+	"name": "Tung Tung Sahur",
+	"description": "Lightweight Tung Tung Sahur kill effect: when you kill (or beat, in minigames like Sumo) a player you hit, Tung Tung Tung Sahur bonks them. Client-side and visual only; it does nothing until a kill. Options: Mod Menu.\n\nModel (CC-BY-4.0): \"Tung Tung Tung Sahur\" by sg6809310, on Sketchfab. See assets/tungsahur/CREDITS.txt.",
+	"authors": ["X Client"],
+	"license": ["MIT", "CC-BY-4.0"],
+	"icon": "assets/tungsahur/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["com.tungsahur.TungSahurClient"],
+		"modmenu": ["com.tungsahur.ModMenuIntegration"]
+	},
+	"mixins": ["tungsahur.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.16.0",
+		"fabric-api": "*",
+		"minecraft": "${minecraft_range}",
+		"java": ">=${java_version}"
+	},
+	"suggests": {
+		"modmenu": "*"
+	}
+}

@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "xclienthud",
+  "version": "1.6.36",
+  "name": "X Client HUD",
+  "description": "In-game HUD for X Client (overlay-styled panels, draggable layout, vanilla potion icons).",
+  "authors": ["X Client"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.xclienthud.XClientHudClient"]
+  },
+  "mixins": [
+    {
+      "config": "xclienthud.client.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "xclientviewmodel.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "provides": ["xclientviewmodel"],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": ">=26.2",
+    "java": ">=21"
+  }
+}

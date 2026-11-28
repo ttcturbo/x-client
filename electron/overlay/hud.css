@@ -1,0 +1,445 @@
+html {
+        --accent: #a855f7;
+        --accent-bright: #c084fc;
+        --accent-deep: #7c3aed;
+        --accent-soft: rgba(168, 85, 247, 0.14);
+        --line-accent: rgba(168, 85, 247, 0.45);
+        --accent-h: 270;
+      }
+      @property --accent-h {
+        syntax: '<number>';
+        inherits: true;
+        initial-value: 270;
+      }
+      html.accent-rainbow {
+        animation: xclient-accent-hue 8s linear infinite;
+        --accent: hsl(var(--accent-h) 78% 62%);
+        --accent-bright: hsl(var(--accent-h) 85% 72%);
+        --accent-deep: hsl(var(--accent-h) 70% 48%);
+        --accent-soft: hsla(var(--accent-h) 78% 62% / 0.14);
+        --line-accent: hsla(var(--accent-h) 78% 62% / 0.45);
+      }
+      @keyframes xclient-accent-hue {
+        from { --accent-h: 0; }
+        to { --accent-h: 360; }
+      }
+html, body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        font-family: 'Segoe UI', system-ui, sans-serif;
+        color: transparent;
+        pointer-events: none;
+        user-select: none;
+      }
+      body.adjusting { cursor: default; }
+      /* Never let the full-screen root steal hits, only widgets / tools. */
+      #root {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .fps, .armor, .keystrokes, .tip, .coords, .adjust-hint, .adjust-tools, .crosshair-tools {
+        color: #fff;
+      }
+      .panel {
+        position: absolute;
+        padding: 8px 10px;
+        border-radius: 6px;
+        background: rgba(8, 8, 14, 0.72);
+        border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+        font-variant-numeric: tabular-nums;
+        transform-origin: top left;
+      }
+      .fps {
+        min-width: 72px;
+        font-size: 22px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        z-index: 5;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+      }
+      .fps small {
+        display: block;
+        font-size: 10px;
+        opacity: 0.75;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .fps.stale { opacity: 0.7; }
+      .tip, .coords {
+        left: 16px;
+        bottom: 16px;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.35;
+        max-width: 220px;
+        z-index: 4;
+      }
+      .tip strong {
+        display: block;
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        opacity: 0.85;
+        margin-bottom: 2px;
+      }
+      .tip .tip-sub {
+        opacity: 0.7;
+      }
+      .tip.ping { bottom: 88px; }
+      .tip.potions { bottom: 160px; }
+      .tip.direction { left: auto; right: 16px; bottom: auto; top: 16px; }
+      .tip.clock { left: auto; right: 16px; bottom: auto; top: 16px; }
+      .tip.session { left: auto; right: 16px; bottom: auto; top: 72px; }
+      .tip.ping #pingVal,
+      .tip.clock #clockVal,
+      .tip.session #sessionVal {
+        font-size: 16px;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+      }
+      .tip .tip-unit {
+        font-size: 12px;
+        opacity: 0.75;
+        font-weight: 700;
+      }
+
+      .crosshair-mark {
+        position: fixed;
+        left: 50%;
+        top: 50%;
+        width: 0;
+        height: 0;
+        z-index: 8;
+        pointer-events: none;
+        --xh-color: #ffffff;
+        --xh-size: 16px;
+        --xh-gap: 4px;
+        --xh-thick: 2px;
+        --xh-outline: 1px;
+      }
+      /* Symmetric geometry: every limb uses the same translate(-50%,-50%) origin. */
+      .crosshair-mark .xh-line,
+      .crosshair-mark .xh-dot,
+      .crosshair-mark .xh-circle {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        box-sizing: border-box;
+        pointer-events: none;
+        transform: translate(-50%, -50%);
+        margin: 0;
+      }
+      .crosshair-mark .xh-line {
+        background: var(--xh-color);
+        box-shadow: 0 0 0 var(--xh-outline) rgba(0, 0, 0, 0.85);
+      }
+      .crosshair-mark.no-outline .xh-line,
+      .crosshair-mark.no-outline .xh-dot,
+      .crosshair-mark.no-outline .xh-circle {
+        box-shadow: none;
+      }
+      /* size = tip-to-tip; each arm = max(1px, (size - gap) / 2); equal N/S/E/W */
+      .crosshair-mark .xh-top,
+      .crosshair-mark .xh-bottom {
+        width: var(--xh-thick);
+        height: max(1px, calc((var(--xh-size) - var(--xh-gap)) / 2));
+      }
+      .crosshair-mark .xh-top {
+        top: calc(-1 * (var(--xh-size) + var(--xh-gap)) / 4);
+      }
+      .crosshair-mark .xh-bottom {
+        top: calc((var(--xh-size) + var(--xh-gap)) / 4);
+      }
+      .crosshair-mark .xh-left,
+      .crosshair-mark .xh-right {
+        width: max(1px, calc((var(--xh-size) - var(--xh-gap)) / 2));
+        height: var(--xh-thick);
+      }
+      .crosshair-mark .xh-left {
+        left: calc(-1 * (var(--xh-size) + var(--xh-gap)) / 4);
+      }
+      .crosshair-mark .xh-right {
+        left: calc((var(--xh-size) + var(--xh-gap)) / 4);
+      }
+      .crosshair-mark .xh-dot {
+        width: var(--xh-thick);
+        height: var(--xh-thick);
+        border-radius: 50%;
+        background: var(--xh-color);
+        box-shadow: 0 0 0 var(--xh-outline) rgba(0, 0, 0, 0.85);
+      }
+      .crosshair-mark .xh-circle {
+        width: var(--xh-size);
+        height: var(--xh-size);
+        border-radius: 50%;
+        border: var(--xh-thick) solid var(--xh-color);
+        box-shadow: 0 0 0 var(--xh-outline) rgba(0, 0, 0, 0.85),
+          inset 0 0 0 var(--xh-outline) rgba(0, 0, 0, 0.85);
+        background: transparent;
+      }
+      .crosshair-mark.style-cross .xh-dot,
+      .crosshair-mark.style-cross .xh-circle,
+      .crosshair-mark.style-dot .xh-line,
+      .crosshair-mark.style-dot .xh-circle,
+      .crosshair-mark.style-circle .xh-line,
+      .crosshair-mark.style-circle .xh-dot,
+      .crosshair-mark.style-crossdot .xh-circle {
+        display: none;
+      }
+
+      .crosshair-tools {
+        position: fixed;
+        left: 50%;
+        bottom: 28px;
+        transform: translateX(-50%);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+        max-width: min(920px, calc(100vw - 24px));
+        padding: 8px 12px;
+        border-radius: 6px;
+        background: rgba(8, 8, 14, 0.92);
+        border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+        z-index: 22;
+        pointer-events: auto;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .crosshair-tools .xh-tools-label {
+        color: var(--accent-bright);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        min-width: 72px;
+      }
+      .crosshair-tools select,
+      .crosshair-tools input[type='color'],
+      .crosshair-tools input[type='range'] {
+        pointer-events: auto;
+      }
+      .crosshair-tools select {
+        height: 26px;
+        border-radius: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        background: rgba(0, 0, 0, 0.45);
+        color: #fff;
+        padding: 0 6px;
+      }
+      .crosshair-tools label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+      }
+      .crosshair-tools .xh-check {
+        gap: 4px;
+      }
+      .crosshair-tools input[type='range'] {
+        width: 72px;
+        accent-color: var(--accent);
+      }
+      .crosshair-tools input[type='color'] {
+        width: 28px;
+        height: 24px;
+        padding: 0;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: transparent;
+        border-radius: 4px;
+      }
+
+      .armor {
+        position: absolute;
+        z-index: 6;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 6px 8px;
+        width: max-content;
+        background: rgba(0, 0, 0, 0.35);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 4px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+        transform-origin: top left;
+      }
+      .armor-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        height: 18px;
+      }
+      .armor-row.empty .armor-info { visibility: hidden; }
+      .armor-icon {
+        width: 16px;
+        height: 16px;
+        image-rendering: pixelated;
+        flex-shrink: 0;
+      }
+      .armor-info {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 1px;
+        min-width: 28px;
+      }
+      .armor-num {
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1;
+        color: #55ff55;
+        text-shadow: 1px 1px 0 #000;
+        transform: scale(0.92);
+        transform-origin: left center;
+      }
+      .armor-bar {
+        width: 13px;
+        height: 2px;
+        background: #000;
+        position: relative;
+      }
+      .armor-bar > i {
+        display: block;
+        height: 1px;
+        background: #55ff55;
+      }
+
+      .keystrokes {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px;
+        width: max-content;
+        background: rgba(8, 8, 14, 0.55);
+        border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+        transform-origin: top left;
+      }
+      .ks-wasd {
+        display: grid;
+        grid-template-columns: repeat(3, 34px);
+        grid-template-rows: repeat(2, 34px);
+        gap: 4px;
+      }
+      .ks-key {
+        display: grid;
+        place-items: center;
+        border-radius: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        background: rgba(0, 0, 0, 0.45);
+        color: rgba(255, 255, 255, 0.55);
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        transition: background 60ms linear, color 60ms linear, border-color 60ms linear;
+      }
+      .ks-key.active {
+        color: #fff;
+        border-color: color-mix(in srgb, var(--accent-bright) 75%, transparent);
+        background: color-mix(in srgb, var(--accent-deep) 55%, transparent);
+      }
+      .ks-w { grid-column: 2; grid-row: 1; }
+      .ks-a { grid-column: 1; grid-row: 2; }
+      .ks-s { grid-column: 2; grid-row: 2; }
+      .ks-d { grid-column: 3; grid-row: 2; }
+      .ks-cps {
+        display: flex;
+        gap: 8px;
+        justify-content: space-between;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: var(--accent-bright);
+      }
+      .ks-cps span {
+        min-width: 52px;
+        text-align: center;
+        padding: 4px 6px;
+        border-radius: 3px;
+        background: rgba(0, 0, 0, 0.4);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .ks-cps strong {
+        color: #fff;
+        font-variant-numeric: tabular-nums;
+      }
+
+      body.adjusting .draggable {
+        position: absolute;
+        outline: 1px dashed color-mix(in srgb, var(--accent-bright) 55%, transparent);
+        cursor: grab;
+        pointer-events: auto;
+        touch-action: none;
+      }
+      body.adjusting .draggable.adjust-target {
+        outline: 2px solid color-mix(in srgb, var(--accent-bright) 95%, transparent);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 8px 24px rgba(0, 0, 0, 0.45);
+      }
+      body.adjusting .draggable.dragging { cursor: grabbing; }
+      .adjust-hint {
+        position: fixed;
+        left: 50%;
+        top: 18px;
+        transform: translateX(-50%);
+        padding: 8px 14px;
+        border-radius: 4px;
+        background: rgba(8, 8, 14, 0.88);
+        border: 1px solid var(--line-accent);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        pointer-events: none;
+        z-index: 20;
+        white-space: nowrap;
+      }
+      .adjust-tools {
+        position: fixed;
+        left: 50%;
+        top: 52px;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 6px 10px;
+        border-radius: 4px;
+        background: rgba(8, 8, 14, 0.9);
+        border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+        z-index: 20;
+        pointer-events: auto;
+      }
+      .adjust-tools button {
+        min-width: 34px;
+        height: 28px;
+        border-radius: 4px;
+        border: 1px solid color-mix(in srgb, var(--accent-bright) 45%, transparent);
+        background: color-mix(in srgb, var(--accent-deep) 35%, transparent);
+        color: #fff;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .adjust-tools button:hover { background: color-mix(in srgb, var(--accent-deep) 55%, transparent); }
+      .adjust-tools button.done-btn {
+        min-width: 58px;
+        margin-left: 4px;
+        border-color: rgba(74, 222, 128, 0.55);
+        background: rgba(22, 163, 74, 0.45);
+      }
+      .adjust-tools button.done-btn:hover { background: rgba(22, 163, 74, 0.65); }
+      .adjust-tools span {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--accent-bright);
+        min-width: 72px;
+        text-align: center;
+      }
+      .adjust-tools .target-label {
+        min-width: 86px;
+        color: #c4b5fd;
+        text-transform: capitalize;
+      }
+      .hidden { display: none !important; }

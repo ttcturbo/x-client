@@ -1,0 +1,11 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "xclienthud:font/x_mark.png",
+      "ascent": 7,
+      "height": 7,
+      "chars": ["\uE000"]
+    }
+  ]
+}

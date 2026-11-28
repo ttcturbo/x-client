@@ -1,0 +1,116 @@
+{
+  "version": 3,
+  "updatedAt": "2026-08-07",
+  "presets": [
+    {
+      "id": "classic",
+      "name": "Classic",
+      "description": "Balanced arms — close to a tuned vanilla feel",
+      "style": "cross",
+      "color": "accent",
+      "size": 16,
+      "gap": 4,
+      "thickness": 2,
+      "outline": true
+    },
+    {
+      "id": "dot",
+      "name": "Dot",
+      "description": "Center pin only — popular for crystal & bed fights",
+      "style": "dot",
+      "color": "#ffffff",
+      "size": 10,
+      "gap": 0,
+      "thickness": 3,
+      "outline": true
+    },
+    {
+      "id": "circle",
+      "name": "Circle",
+      "description": "Open ring around the aim point",
+      "style": "circle",
+      "color": "#22d3ee",
+      "size": 12,
+      "gap": 8,
+      "thickness": 2,
+      "outline": true
+    },
+    {
+      "id": "crosshair-plus",
+      "name": "Crosshair+",
+      "description": "Cross with a center pin for tracking",
+      "style": "crossdot",
+      "color": "accent",
+      "size": 14,
+      "gap": 6,
+      "thickness": 2,
+      "outline": true
+    },
+    {
+      "id": "gap-cross",
+      "name": "Gap Cross",
+      "description": "Wide center gap for target tracking",
+      "style": "cross",
+      "color": "#a3e635",
+      "size": 20,
+      "gap": 12,
+      "thickness": 2,
+      "outline": true
+    },
+    {
+      "id": "precision",
+      "name": "Precision",
+      "description": "Small thin cross for close-range aim",
+      "style": "cross",
+      "color": "#ffffff",
+      "size": 8,
+      "gap": 2,
+      "thickness": 1,
+      "outline": true
+    },
+    {
+      "id": "bow-sight",
+      "name": "Bow Sight",
+      "description": "Long thin arms, tight gap — projectile aim",
+      "style": "cross",
+      "color": "#f8fafc",
+      "size": 28,
+      "gap": 2,
+      "thickness": 1,
+      "outline": true
+    },
+    {
+      "id": "heavy",
+      "name": "Heavy",
+      "description": "Thick high-visibility cross + pin",
+      "style": "crossdot",
+      "color": "#fbbf24",
+      "size": 18,
+      "gap": 6,
+      "thickness": 4,
+      "outline": true
+    },
+    {
+      "id": "vanilla",
+      "name": "Vanilla",
+      "description": "Tiny cross, almost like default Minecraft",
+      "style": "cross",
+      "color": "#ffffff",
+      "size": 6,
+      "gap": 0,
+      "thickness": 1,
+      "outline": false
+    },
+    {
+      "id": "night-ring",
+      "name": "Night Ring",
+      "description": "Bright circle for caves and dark biomes",
+      "style": "circle",
+      "color": "#c084fc",
+      "size": 10,
+      "gap": 4,
+      "thickness": 2,
+      "outline": true
+    }
+  ]
+}

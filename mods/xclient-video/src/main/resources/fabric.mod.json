@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "xclientvideo",
+  "version": "${version}",
+  "name": "X Client Video",
+  "description": "Watch YouTube or any video link inside Minecraft, drawn by the game as a movable in-game player.",
+  "authors": ["X Client"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": { "client": ["com.xclientvideo.XClientVideo"] },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}

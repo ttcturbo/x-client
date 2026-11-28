@@ -1,0 +1,10 @@
+Chat key taps: KeyEcho "Creamy Thock" (creamy-thock-smooth)
+Source: hainguyents13 / Mechvibes NK Cream
+License: MIT
+https://github.com/hainguyents13/mechvibes
+https://keyecho.app/packs
+
+crystal_pop.ogg: synthesized soft, rounded "thock" for X Client end crystals (default).
+anchor_pop.ogg: deeper soft thock for respawn-anchor explosions.
+anchor_charge.ogg: synthesized calm two-note glow for respawn-anchor charging.
+*_classic.ogg: the original synthesized bubble pops (Classic style).

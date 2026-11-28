@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>X Client video</title>
+    <style>
+      :root {
+        --accent: #a855f7;
+        --radius: 10px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        overflow: hidden;
+        font-family: 'Segoe UI', system-ui, sans-serif;
+        color: #fff;
+        user-select: none;
+      }
+      #player {
+        position: absolute;
+        inset: 0;
+        border-radius: var(--radius);
+        overflow: hidden;
+        /* The YouTube iframe ignores overflow clipping on its own; clip-path rounds it for real. */
+        clip-path: inset(0 round var(--radius));
+        isolation: isolate;
+        transform: translateZ(0);
+        background: #000;
+        transition: opacity 0.2s ease;
+      }
+      /* Border drawn inside the clip so the rounded corners stay clean. */
+      #player::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+        pointer-events: none;
+        z-index: 5;
+        transition: box-shadow 0.15s ease;
+      }
+      body.hover.controls #player::after {
+        box-shadow: inset 0 0 0 2px var(--accent);
+      }
+      body.sliding #player {
+        opacity: 0.6;
+      }
+      #media,
+      #media iframe,
+      #media video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: #000;
+      }
+      /* Sits over the video so hover/drag reach us, not the YouTube iframe. */
+      #cover {
+        position: absolute;
+        inset: 0;
+        cursor: grab;
+      }
+      body.dragging #cover {
+        cursor: grabbing;
+      }
+      /* Hovering but idle: get the cursor out of the way too. */
+      body.hover:not(.controls):not(.dragging) #cover {
+        cursor: none;
+      }
+      .ui {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.25s ease;
+      }
+      body.hover.controls .ui {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      #bar {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 18px 10px 8px;
+        background: linear-gradient(transparent, rgba(0, 0, 0, 0.85));
+      }
+      button {
+        border: 0;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.1);
+        color: #fff;
+        font: 600 12px/1 inherit;
+        padding: 6px 8px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      button:hover {
+        background: var(--accent);
+      }
+      #playpause {
+        min-width: 30px;
+        font-size: 13px;
+      }
+      #seek {
+        flex: 1;
+        min-width: 40px;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      #mute {
+        min-width: 28px;
+        padding: 6px 6px;
+      }
+      #volume {
+        width: 64px;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      #time {
+        font: 600 11px/1 ui-monospace, Consolas, monospace;
+        color: rgba(255, 255, 255, 0.85);
+        white-space: nowrap;
+      }
+      #close {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        padding: 4px 8px;
+        background: rgba(0, 0, 0, 0.6);
+      }
+      .grip {
+        position: absolute;
+        bottom: 0;
+        width: 18px;
+        height: 18px;
+        z-index: 3;
+      }
+      .grip::after {
+        content: '';
+        position: absolute;
+        inset: 4px;
+        border: 2px solid rgba(255, 255, 255, 0.7);
+      }
+      #grip-l {
+        left: 0;
+        cursor: nesw-resize;
+      }
+      #grip-l::after {
+        border-top: 0;
+        border-right: 0;
+      }
+      #grip-r {
+        right: 0;
+        cursor: nwse-resize;
+      }
+      #grip-r::after {
+        border-top: 0;
+        border-left: 0;
+      }
+      #ended {
+        position: absolute;
+        inset: 0;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 14px;
+        background: rgba(5, 5, 8, 0.88);
+        text-align: center;
+        z-index: 4;
+      }
+      body.ended #ended {
+        display: flex;
+      }
+      #ended strong {
+        font-size: 15px;
+      }
+      #ended p {
+        margin: 0;
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.7);
+      }
+      #ended form {
+        display: flex;
+        gap: 6px;
+        width: 100%;
+        max-width: 360px;
+      }
+      #next-url {
+        flex: 1;
+        min-width: 0;
+        padding: 7px 9px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.06);
+        color: #fff;
+        font: 12px inherit;
+        outline: none;
+        user-select: text;
+      }
+      #next-url:focus {
+        border-color: var(--accent);
+      }
+      #countdown {
+        width: 100%;
+        max-width: 360px;
+        height: 3px;
+        border-radius: 2px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+      #countdown span {
+        display: block;
+        height: 100%;
+        width: 100%;
+        background: var(--accent);
+        transform-origin: left;
+      }
+      #msg {
+        position: absolute;
+        left: 10px;
+        right: 10px;
+        top: 10px;
+        font-size: 12px;
+        color: #fca5a5;
+        display: none;
+        /* Above the "Play another video?" panel, which opens on the same error. */
+        z-index: 6;
+        text-align: center;
+        text-shadow: 0 1px 2px #000;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="player">
+      <div id="media"></div>
+      <div id="cover"></div>
+      <div id="msg"></div>
+      <button id="close" class="ui" title="Close">✕</button>
+      <div id="bar" class="ui">
+        <button id="back" title="Back 5 seconds">« 5</button>
+        <button id="playpause" title="Play / pause">❚❚</button>
+        <button id="fwd" title="Forward 5 seconds">5 »</button>
+        <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Seek" />
+        <span id="time">0:00 / 0:00</span>
+        <button id="mute" title="Mute / unmute">🔊</button>
+        <input id="volume" type="range" min="0" max="100" value="80" aria-label="Volume" />
+      </div>
+      <div id="grip-l" class="grip ui" title="Resize"></div>
+      <div id="grip-r" class="grip ui" title="Resize"></div>
+      <div id="ended">
+        <strong>Play another video?</strong>
+        <p>Paste a link, or this closes in <span id="secs">10</span>s.</p>
+        <form id="next-form">
+          <input id="next-url" type="text" placeholder="https://youtube.com/watch?v=…" spellcheck="false" />
+          <button type="submit">Play</button>
+        </form>
+        <div id="countdown"><span></span></div>
+      </div>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const media = $('media');
+      const seek = $('seek');
+      const ASK_SECONDS = 10;
+
+      /** One interface over YouTube and <video>. */
+      let source = null;
+      let ytApi = null;
+      let seeking = false;
+      let askTimer = null;
+
+      function youTubeId(url) {
+        try {
+          const u = new URL(url);
+          const host = u.hostname.replace(/^www\.|^m\./, '');
+          if (host === 'youtu.be') return { id: u.pathname.slice(1).split('/')[0], start: parseStart(u) };
+          if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
+            const v = u.searchParams.get('v');
+            if (v) return { id: v, start: parseStart(u) };
+            const m = u.pathname.match(/^\/(shorts|embed|live|v)\/([\w-]{6,})/);
+            if (m) return { id: m[2], start: parseStart(u) };
+          }
+        } catch {
+          /* not a URL */
+        }
+        return null;
+      }
+
+      function parseStart(u) {
+        const t = u.searchParams.get('t') || u.searchParams.get('start');
+        if (!t) return 0;
+        const m = String(t).match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+        if (!m) return 0;
+        return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
+      }
+
+      function loadYouTubeApi() {
+        if (ytApi) return ytApi;
+        ytApi = new Promise((resolve, reject) => {
+          window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+          const s = document.createElement('script');
+          s.src = 'https://www.youtube.com/iframe_api';
+          s.onerror = () => {
+            s.remove();
+            reject(new Error('YouTube API failed to load'));
+          };
+          document.head.appendChild(s);
+        });
+        // Let the next video retry instead of reusing a failed load forever.
+        ytApi.catch(() => (ytApi = null));
+        return ytApi;
+      }
+
+      function showMessage(text) {
+        const el = $('msg');
+        el.textContent = text || '';
+        el.style.display = text ? 'block' : 'none';
+      }
+
+      let loadSeq = 0;
+      async function load(url) {
+        loadSeq++;
+        hideEnded();
+        showMessage('');
+        if (source) source.destroy();
+        source = null;
+        media.innerHTML = '';
+        const yt = youTubeId(url);
+        if (yt) {
+          const loadId = loadSeq;
+          let YT;
+          try {
+            YT = await loadYouTubeApi();
+          } catch {
+            showMessage("Couldn't reach YouTube. Check your connection.");
+            showEnded();
+            return;
+          }
+          // Another link was loaded while the API was downloading.
+          if (loadId !== loadSeq) return;
+          const host = document.createElement('div');
+          media.appendChild(host);
+          let player;
+          player = new YT.Player(host, {
+            videoId: yt.id,
+            playerVars: {
+              autoplay: 1,
+              controls: 0,
+              disablekb: 1,
+              fs: 0,
+              rel: 0,
+              playsinline: 1,
+              iv_load_policy: 3,
+              modestbranding: 1,
+              start: yt.start || 0,
+            },
+            events: {
+              onReady: () => {
+                applyVolume();
+                player.playVideo();
+              },
+              onStateChange: (e) => {
+                if (e.data === YT.PlayerState.ENDED) showEnded();
+                renderPlayState();
+              },
+              onError: () => {
+                showMessage("Couldn't play that video (it may not allow embedding).");
+                showEnded();
+              },
+            },
+          });
+          source = {
+            play: () => player.playVideo?.(),
+            pause: () => player.pauseVideo?.(),
+            // Buffering counts as playing, or the button flickers to ▶ and a click would pause.
+            paused: () => {
+              const s = player.getPlayerState?.() ?? YT.PlayerState.PLAYING;
+              return s !== YT.PlayerState.PLAYING && s !== YT.PlayerState.BUFFERING;
+            },
+            time: () => player.getCurrentTime?.() || 0,
+            duration: () => player.getDuration?.() || 0,
+            seek: (t) => player.seekTo?.(t, true),
+            setVolume: (v) => {
+              player.setVolume?.(v);
+              v > 0 ? player.unMute?.() : player.mute?.();
+            },
+            destroy: () => player.destroy?.(),
+          };
+        } else {
+          const video = document.createElement('video');
+          video.src = url;
+          video.autoplay = true;
+          video.playsInline = true;
+          video.addEventListener('ended', showEnded);
+          video.addEventListener('play', renderPlayState);
+          video.addEventListener('pause', renderPlayState);
+          video.addEventListener('error', () => {
+            showMessage("Couldn't play that link. Use a YouTube link or a direct video file.");
+            showEnded();
+          });
+          media.appendChild(video);
+          // Assigned below; apply once the adapter exists.
+          setTimeout(applyVolume, 0);
+          source = {
+            play: () => video.play().catch(() => {}),
+            pause: () => video.pause(),
+            paused: () => video.paused,
+            time: () => video.currentTime || 0,
+            duration: () => (Number.isFinite(video.duration) ? video.duration : 0),
+            seek: (t) => {
+              video.currentTime = t;
+            },
+            setVolume: (v) => {
+              video.volume = v / 100;
+              video.muted = v === 0;
+            },
+            destroy: () => {
+              video.pause();
+              video.removeAttribute('src');
+              video.load();
+            },
+          };
+        }
+      }
+
+      const VOLUME_KEY = 'xvideo.volume';
+      let volume = Number(localStorage.getItem(VOLUME_KEY) ?? 80);
+      if (!Number.isFinite(volume)) volume = 80;
+      let lastAudible = volume || 80;
+
+      function applyVolume() {
+        $('volume').value = String(volume);
+        $('mute').textContent = volume === 0 ? '🔇' : volume < 50 ? '🔉' : '🔊';
+        if (source && source.setVolume) source.setVolume(volume);
+      }
+
+      function setVolume(v) {
+        volume = Math.max(0, Math.min(100, Math.round(v)));
+        if (volume > 0) lastAudible = volume;
+        try {
+          localStorage.setItem(VOLUME_KEY, String(volume));
+        } catch {
+          /* ignore */
+        }
+        applyVolume();
+      }
+
+      $('volume').addEventListener('input', () => setVolume(Number($('volume').value)));
+      $('mute').addEventListener('click', () => setVolume(volume === 0 ? lastAudible : 0));
+      // Scroll over the player to nudge the volume.
+      document.addEventListener(
+        'wheel',
+        (e) => {
+          if (!interactive) return;
+          e.preventDefault();
+          setVolume(volume + (e.deltaY < 0 ? 5 : -5));
+        },
+        { passive: false },
+      );
+      applyVolume();
+
+      function fmt(s) {
+        s = Math.max(0, Math.floor(s || 0));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const sec = String(s % 60).padStart(2, '0');
+        return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+      }
+
+      function renderPlayState() {
+        $('playpause').textContent = source && !source.paused() ? '❚❚' : '▶';
+      }
+
+      setInterval(() => {
+        if (!source) return;
+        const d = source.duration();
+        const t = source.time();
+        if (!seeking && d > 0) seek.value = String(Math.round((t / d) * 1000));
+        $('time').textContent = `${fmt(seeking && d ? (seek.value / 1000) * d : t)} / ${fmt(d)}`;
+        renderPlayState();
+      }, 250);
+
+      $('playpause').addEventListener('click', () => {
+        if (!source) return;
+        source.paused() ? source.play() : source.pause();
+        setTimeout(renderPlayState, 50);
+      });
+      $('back').addEventListener('click', () => source && source.seek(Math.max(0, source.time() - 5)));
+      $('fwd').addEventListener('click', () => {
+        if (!source) return;
+        const d = source.duration();
+        source.seek(d ? Math.min(d - 0.25, source.time() + 5) : source.time() + 5);
+      });
+      seek.addEventListener('input', () => {
+        seeking = true;
+      });
+      seek.addEventListener('change', () => {
+        if (source) source.seek((seek.value / 1000) * source.duration());
+        seeking = false;
+      });
+      $('close').addEventListener('click', () => window.xvideo.dismiss());
+
+      // ---- hover: only interactive while the (free) cursor is over the player ----
+      let interactive = false;
+      let dragging = false;
+      function setHover(on) {
+        if (dragging) return;
+        if (on === interactive) return;
+        interactive = on;
+        document.body.classList.toggle('hover', on);
+        if (!on) hideControls();
+        window.xvideo.setInteractive(on);
+      }
+
+      // ---- controls fade out when the mouse sits still, so the video is clear ----
+      const IDLE_MS = 2000;
+      let idleTimer = null;
+      let overControls = false;
+      function hideControls() {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+        document.body.classList.remove('controls');
+      }
+      function wakeControls() {
+        document.body.classList.add('controls');
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          // Keep them up while actually using them.
+          if (overControls || dragging || seeking || document.activeElement === $('next-url')) wakeControls();
+          else hideControls();
+        }, IDLE_MS);
+      }
+      document.querySelectorAll('.ui').forEach((el) => {
+        el.addEventListener('pointerenter', () => (overControls = true));
+        el.addEventListener('pointerleave', () => (overControls = false));
+      });
+      document.addEventListener('mousemove', () => {
+        setHover(true);
+        wakeControls();
+      });
+      document.addEventListener('pointerdown', () => interactive && wakeControls());
+      document.documentElement.addEventListener('mouseleave', () => setHover(false));
+      window.xvideo.onLeave(() => setHover(false));
+
+      // ---- drag anywhere to move, corner grips to resize (keeps 16:9) ----
+      function startDrag(e, mode) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        dragging = true;
+        document.body.classList.add('dragging');
+        const origin = window.xvideo.origin();
+        const start = {
+          sx: e.screenX,
+          sy: e.screenY,
+          x: origin.x,
+          y: origin.y,
+          w: window.innerWidth,
+          h: window.innerHeight,
+        };
+        const target = e.currentTarget;
+        target.setPointerCapture(e.pointerId);
+        const move = (ev) => {
+          const dx = ev.screenX - start.sx;
+          const dy = ev.screenY - start.sy;
+          if (mode === 'move') {
+            window.xvideo.setBounds({ x: start.x + dx, y: start.y + dy, width: start.w });
+          } else if (mode === 'right') {
+            window.xvideo.setBounds({ x: start.x, y: start.y, width: start.w + dx });
+          } else {
+            // Left grip: grow leftwards, keep the right edge where it is.
+            const width = start.w - dx;
+            window.xvideo.setBounds({ x: start.x + start.w - width, y: start.y, width });
+          }
+        };
+        const up = (ev) => {
+          dragging = false;
+          document.body.classList.remove('dragging');
+          const outside = ev.clientX < 0 || ev.clientY < 0 || ev.clientX >= innerWidth || ev.clientY >= innerHeight;
+          if (outside) setHover(false);
+          target.removeEventListener('pointermove', move);
+          target.removeEventListener('pointerup', up);
+          target.removeEventListener('pointercancel', up);
+        };
+        target.addEventListener('pointermove', move);
+        target.addEventListener('pointerup', up);
+        target.addEventListener('pointercancel', up);
+      }
+      $('cover').addEventListener('pointerdown', (e) => startDrag(e, 'move'));
+      $('grip-l').addEventListener('pointerdown', (e) => startDrag(e, 'left'));
+      $('grip-r').addEventListener('pointerdown', (e) => startDrag(e, 'right'));
+
+      // ---- end of video: offer another, auto-close after 10 s ----
+      function stopCountdown() {
+        if (askTimer) clearInterval(askTimer);
+        askTimer = null;
+      }
+      function showEnded() {
+        document.body.classList.add('ended');
+        $('next-url').value = '';
+        const bar = $('countdown').firstElementChild;
+        const t0 = Date.now();
+        stopCountdown();
+        askTimer = setInterval(() => {
+          const left = ASK_SECONDS - (Date.now() - t0) / 1000;
+          $('secs').textContent = String(Math.max(0, Math.ceil(left)));
+          bar.style.transform = `scaleX(${Math.max(0, left / ASK_SECONDS)})`;
+          if (left <= 0) {
+            stopCountdown();
+            window.xvideo.dismiss();
+          }
+        }, 100);
+      }
+      function hideEnded() {
+        stopCountdown();
+        document.body.classList.remove('ended');
+      }
+      const nextUrl = $('next-url');
+      // The overlay window can't take focus on its own, so a click on the box never
+      // fires 'focus'. Ask main for keyboard focus on press, then focus the box once
+      // the window actually has it.
+      let typing = false;
+      function startTyping() {
+        // Typing a link counts as "adding something": keep the prompt open.
+        stopCountdown();
+        if (typing) return;
+        typing = true;
+        window.xvideo.setTyping(true);
+      }
+      function stopTyping() {
+        if (!typing) return;
+        typing = false;
+        window.xvideo.setTyping(false);
+      }
+      nextUrl.addEventListener('pointerdown', () => {
+        startTyping();
+        setTimeout(() => nextUrl.focus(), 0);
+      });
+      nextUrl.addEventListener('focus', startTyping);
+      window.addEventListener('focus', () => {
+        if (typing && document.activeElement !== nextUrl) nextUrl.focus();
+      });
+      nextUrl.addEventListener('blur', () => {
+        // Losing window focus also blurs the box; only stop when focus left on purpose.
+        setTimeout(() => {
+          if (document.hasFocus() && document.activeElement !== nextUrl) stopTyping();
+        }, 0);
+      });
+      nextUrl.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          stopTyping();
+          window.xvideo.dismiss();
+        }
+      });
+      // Clicking anywhere else in the player ends typing and gives the game its keys back.
+      document.addEventListener('pointerdown', (e) => {
+        if (typing && !$('next-form').contains(e.target)) {
+          nextUrl.blur();
+          stopTyping();
+        }
+      });
+      $('next-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        let url = nextUrl.value.trim();
+        if (url && !/^[a-z][a-z\d+.-]*:/i.test(url) && /^[\w-]+(\.[\w-]+)+/.test(url)) url = `https://${url}`;
+        if (!/^https?:\/\/\S+$/i.test(url)) {
+          showMessage('Paste a full link (https://…).');
+          return;
+        }
+        nextUrl.blur();
+        stopTyping();
+        load(url);
+      });
+
+      window.xvideo.onSliding(() => document.body.classList.add('sliding'));
+      window.xvideo.onLoad(({ url, accent }) => {
+        if (accent) document.documentElement.style.setProperty('--accent', accent);
+        load(url);
+      });
+    </script>
+  </body>
+</html>

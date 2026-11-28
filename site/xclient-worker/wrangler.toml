@@ -1,0 +1,24 @@
+name = "xclient-site"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = false
+
+# Only /xclient paths — the rest of exorcism.site stays on its existing Worker.
+routes = [
+  { pattern = "exorcism.site/xclient", zone_name = "exorcism.site" },
+  { pattern = "exorcism.site/xclient/*", zone_name = "exorcism.site" },
+]
+
+[[r2_buckets]]
+binding = "RELEASES"
+bucket_name = "xclient-releases"
+
+# Moderated custom capes (private: no public bucket access; only approved capes are served via /xclient/capes/<uuid>.png).
+[[r2_buckets]]
+binding = "CAPES"
+bucket_name = "xclient-capes"
+
+[[d1_databases]]
+binding = "CAPES_DB"
+database_name = "xclient-capes"
+database_id = "257e1ac9-821d-49db-96e1-f49aa7735a81"

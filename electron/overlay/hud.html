@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>X Client HUD</title>
+    <link rel="stylesheet" href="./hud.css" />
+  </head>
+  <body>
+    <div id="root">
+      <div class="panel fps hidden draggable" id="fps" data-pos="fps">
+        <span id="fpsVal">-</span><small>FPS</small>
+      </div>
+      <div class="panel armor hidden draggable" id="armor" data-pos="armor">
+        <div class="armor-row" data-slot="helmet">
+          <img class="armor-icon" src="../assets/hud/empty_helmet.png" alt="" />
+          <div class="armor-info">
+            <span class="armor-num">-</span>
+            <div class="armor-bar"><i style="width:0%"></i></div>
+          </div>
+        </div>
+        <div class="armor-row" data-slot="chestplate">
+          <img class="armor-icon" src="../assets/hud/empty_chest.png" alt="" />
+          <div class="armor-info">
+            <span class="armor-num">-</span>
+            <div class="armor-bar"><i style="width:0%"></i></div>
+          </div>
+        </div>
+        <div class="armor-row" data-slot="leggings">
+          <img class="armor-icon" src="../assets/hud/empty_legs.png" alt="" />
+          <div class="armor-info">
+            <span class="armor-num">-</span>
+            <div class="armor-bar"><i style="width:0%"></i></div>
+          </div>
+        </div>
+        <div class="armor-row" data-slot="boots">
+          <img class="armor-icon" src="../assets/hud/empty_boots.png" alt="" />
+          <div class="armor-info">
+            <span class="armor-num">-</span>
+            <div class="armor-bar"><i style="width:0%"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel keystrokes hidden draggable" id="keystrokes" data-pos="keystrokes">
+        <div class="ks-wasd">
+          <div class="ks-key ks-w" data-key="w">W</div>
+          <div class="ks-key ks-a" data-key="a">A</div>
+          <div class="ks-key ks-s" data-key="s">S</div>
+          <div class="ks-key ks-d" data-key="d">D</div>
+        </div>
+        <div class="ks-cps">
+          <span>L <strong id="lcps">0</strong></span>
+          <span>R <strong id="rcps">0</strong></span>
+        </div>
+      </div>
+      <div class="panel tip coords hidden draggable" id="coords" data-pos="coords">
+        <strong>Coords</strong>
+        XYZ: use F3 in-game<br /><span class="tip-sub">Overlay tip only</span>
+      </div>
+      <div class="panel tip ping hidden draggable" id="ping" data-pos="ping">
+        <strong>Ping</strong>
+        <span id="pingVal">-</span><span class="tip-unit"> ms</span>
+      </div>
+      <div class="panel tip potions hidden draggable" id="potions" data-pos="potions">
+        <strong>Potions</strong>
+        Effects: open your inventory<br /><span class="tip-sub">Overlay tip only</span>
+      </div>
+      <div class="panel tip direction hidden draggable" id="direction" data-pos="direction">
+        <strong>Direction</strong>
+        Facing: use F3 for yaw<br /><span class="tip-sub">Overlay tip only</span>
+      </div>
+      <div class="panel tip clock hidden draggable" id="clock" data-pos="clock">
+        <strong>Clock</strong>
+        <span id="clockVal">-</span>
+      </div>
+      <div class="panel tip session hidden draggable" id="session" data-pos="session">
+        <strong>Session</strong>
+        <span id="sessionVal">0s</span>
+      </div>
+      <div class="crosshair-mark hidden" id="crosshairMark" aria-hidden="true">
+        <i class="xh-line xh-top"></i>
+        <i class="xh-line xh-bottom"></i>
+        <i class="xh-line xh-left"></i>
+        <i class="xh-line xh-right"></i>
+        <i class="xh-dot"></i>
+        <i class="xh-circle"></i>
+      </div>
+      <div class="crosshair-tools hidden" id="crosshairTools">
+        <span class="xh-tools-label">Crosshair</span>
+        <select id="xhStyle" aria-label="Style">
+          <option value="cross">Cross</option>
+          <option value="dot">Dot</option>
+          <option value="circle">Circle</option>
+          <option value="crossdot">Cross + dot</option>
+        </select>
+        <label class="xh-check"><input type="checkbox" id="xhAccent" /> Accent</label>
+        <input type="color" id="xhColor" value="#ffffff" aria-label="Color" />
+        <label>Size <input type="range" id="xhSize" min="6" max="48" value="16" /></label>
+        <label>Gap <input type="range" id="xhGap" min="0" max="24" value="4" /></label>
+        <label>Thick <input type="range" id="xhThick" min="1" max="8" value="2" /></label>
+        <label class="xh-check"><input type="checkbox" id="xhOutline" checked /> Outline</label>
+      </div>
+      <div class="adjust-hint hidden" id="adjustHint">Drag any HUD · click to select · scroll scale · [ ] opacity · Esc / Done</div>
+      <div class="adjust-tools hidden" id="adjustTools">
+        <span class="target-label" id="targetLabel">Armor</span>
+        <button type="button" id="scaleDown" title="Smaller (−)">−</button>
+        <span id="scaleLabel">100%</span>
+        <button type="button" id="scaleUp" title="Bigger (+)">+</button>
+        <button type="button" id="opacityDown" title="More transparent ([)">[</button>
+        <span id="opacityLabel">100%</span>
+        <button type="button" id="opacityUp" title="More opaque (])">]</button>
+        <button type="button" class="done-btn" id="doneAdjust" title="Finish adjusting">Done</button>
+      </div>
+    </div>
+    <script src="./hud.js"></script>
+  </body>
+</html>
