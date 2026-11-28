@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+/**
+ * Parity check: run the same calls through the Node original (electron/*.cjs) and the Rust
+ * port (xclient-parity), and fail on any difference in return values, in the files left on
+ * disk, or (for network modules) in the requests sent. A module counts as ported only when
+ * this passes.
+ *
+ *   node rust/parity/run.cjs                     every case file
+ *   node rust/parity/run.cjs resourcePacks       one module
+ *   node rust/parity/run.cjs resourcePacks --seed 42 --count 5000
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, spawnSync } = require('child_process');
+const { snapshot, buildFixture } = require('./lib/fixtures.cjs');
+const { makeRng } = require('./lib/rng.cjs');
+const { startMockServer } = require('./lib/mockServer.cjs');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const RUST = path.resolve(__dirname, '..');
+const argv = process.argv.slice(2);
+const flag = (name, def) => {
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 ? argv[i + 1] : def;
+};
+const seed = Number(flag('seed', Date.now() % 1e9));
+const count = Number(flag('count', 1500));
+const only = argv.filter((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
+
+function buildRust() {
+  const r = spawnSync('powershell', ['-NoProfile', '-File', path.join(RUST, 'cargo.ps1'), 'build', '-q', '-p', 'xclient-parity'], {
+    stdio: 'inherit',
+  });
+  if (r.status !== 0) throw new Error('cargo build failed');
+  const target = process.env.CARGO_TARGET_DIR || path.join(process.env.LOCALAPPDATA, 'xclient-rs', 'target');
+  return path.join(target, 'debug', 'xclient-parity.exe');
+}
+
+/** Async so the mock server in this process keeps answering while Rust runs. */
+function runRust(exe, calls) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(exe, [], { env: process.env });
+    const out = [];
+    const err = [];
+    child.stdout.on('data', (d) => out.push(d));
+    child.stderr.on('data', (d) => err.push(d));
+    child.on('close', (code) => {
+      if (code !== 0) return reject(new Error(`xclient-parity exited ${code}\n${Buffer.concat(err)}`));
+      resolve(JSON.parse(Buffer.concat(out).toString('utf8')));
+    });
+    child.stdin.end(JSON.stringify(calls));
+  });
+}
+
+async function runNode(mod, spec, c) {
+  try {
+    const fn = spec.node?.[c.fn] || ((m, args) => m[c.fn](...args));
+    const value = await fn(mod, c.args);
+    return { ok: value === undefined ? null : JSON.parse(JSON.stringify(value)) };
+  } catch (err) {
+    return { error: spec.errorClass ? spec.errorClass(err) : String(err?.message || err) };
+  }
+}
+
+const escapeForJson = (s) => JSON.stringify(s).slice(1, -1);
+const subst = (args, dir, host) =>
+  JSON.parse(JSON.stringify(args).split('$DIR').join(escapeForJson(dir)).split('$HOST').join(escapeForJson(host)));
+
+/** Key order is not meaningful; sort keys so {a,b} and {b,a} compare equal. */
+function canonical(v) {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonical(v[k])]));
+  return v;
+}
+
+async function checkModule(file, exe) {
+  const spec = require(path.join(__dirname, 'cases', file));
+  const server = spec.mock ? await startMockServer(spec.mock) : null;
+  const host = server?.base || '';
+  if (server) process.env.XCLIENT_MODRINTH_API = host;
+  const mod = require(path.join(ROOT, 'electron', spec.module));
+  const rng = makeRng(seed);
+  const cases = spec.cases(rng, count);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `xclient-parity-${spec.name}-`));
+
+  const nodeResults = [];
+  const rustCalls = [];
+  for (const [i, c] of cases.entries()) {
+    const nodeDir = path.join(tmp, String(i), 'node');
+    const rustDir = path.join(tmp, String(i), 'rust');
+    if (c.fixture) {
+      // Build once and copy: zips carry timestamps, so two builds would differ byte-for-byte.
+      buildFixture(nodeDir, c.fixture);
+      fs.cpSync(nodeDir, rustDir, { recursive: true, preserveTimestamps: true });
+    }
+    nodeResults.push(await runNode(mod, spec, { ...c, args: subst(c.args, nodeDir, host) }));
+    rustCalls.push({ fn: `${spec.name}.${c.fn}`, args: subst(c.args, rustDir, host) });
+  }
+  const nodeLog = server ? server.log.splice(0) : [];
+  const rustResults = await runRust(exe, rustCalls);
+  const rustLog = server ? server.log.splice(0) : [];
+  if (server) await server.close();
+
+  const failures = [];
+  cases.forEach((c, i) => {
+    const nodeDir = path.join(tmp, String(i), 'node');
+    const rustDir = path.join(tmp, String(i), 'rust');
+    // Paths differ between the two runs only by the node/rust folder name.
+    const norm = (v) =>
+      JSON.stringify(canonical(v)).split(escapeForJson(nodeDir)).join('$DIR').split(escapeForJson(rustDir)).join('$DIR');
+    const a = norm(nodeResults[i]);
+    const b = norm(rustResults[i]);
+    let fsA = '';
+    let fsB = '';
+    if (c.fixture) {
+      fsA = JSON.stringify(snapshot(nodeDir));
+      fsB = JSON.stringify(snapshot(rustDir));
+    }
+    if (a !== b || fsA !== fsB) failures.push({ i, c, node: a, rust: b, fsNode: fsA, fsRust: fsB });
+  });
+
+  const logDiff = [];
+  for (let i = 0; i < Math.max(nodeLog.length, rustLog.length); i++) {
+    if (nodeLog[i] !== rustLog[i]) logDiff.push({ i, node: nodeLog[i], rust: rustLog[i] });
+  }
+
+  if (!failures.length && !logDiff.length) fs.rmSync(tmp, { recursive: true, force: true });
+  return { name: spec.name, total: cases.length, failures, logDiff, requests: nodeLog.length, tmp };
+}
+
+async function main() {
+  const files = fs
+    .readdirSync(path.join(__dirname, 'cases'))
+    .filter((f) => f.endsWith('.cjs'))
+    .filter((f) => !only.length || only.includes(path.basename(f, '.cjs')));
+  const exe = buildRust();
+
+  let failed = 0;
+  console.log(`seed ${seed}`);
+  for (const f of files) {
+    const r = await checkModule(f, exe);
+    const reqNote = r.requests ? `, ${r.requests} HTTP requests identical` : '';
+    if (!r.failures.length && !r.logDiff.length) {
+      console.log(`PASS ${r.name}: ${r.total} cases match${reqNote}`);
+      continue;
+    }
+    failed += 1;
+    console.log(`FAIL ${r.name}: ${r.failures.length}/${r.total} cases differ (fixtures kept in ${r.tmp})`);
+    for (const x of r.failures.slice(0, 6)) {
+      console.log(`  #${x.i} ${x.c.fn}`);
+      console.log(`    args: ${JSON.stringify(x.c.args).slice(0, 300)}`);
+      console.log(`    node: ${x.node.slice(0, 300)}`);
+      console.log(`    rust: ${x.rust.slice(0, 300)}`);
+      if (x.fsNode !== x.fsRust) {
+        console.log(`    files node: ${x.fsNode.slice(0, 300)}`);
+        console.log(`    files rust: ${x.fsRust.slice(0, 300)}`);
+      }
+    }
+    if (r.logDiff.length) {
+      console.log(`  ${r.logDiff.length} HTTP request differences, first:`);
+      for (const d of r.logDiff.slice(0, 4)) console.log(`    [${d.i}] node: ${d.node}\n         rust: ${d.rust}`);
+    }
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(2);
+});

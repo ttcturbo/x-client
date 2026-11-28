@@ -1,0 +1,8 @@
+[package]
+name = "xclient-parity"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+xclient-core = { version = "0.1.0", path = "../xclient-core" }

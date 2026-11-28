@@ -44,7 +44,8 @@ function parseJsonLine(text, key) {
 function upsertJsonLine(text, key, arr) {
   const line = `${key}:${JSON.stringify(arr)}`;
   const { re, match } = parseJsonLine(text, key);
-  if (match) return text.replace(re, line);
+  // A function replacement, so `$&`/`$1`/`$$` in pack names are written as-is.
+  if (match) return text.replace(re, () => line);
   return `${String(text || '').trimEnd()}\n${line}\n`;
 }
 

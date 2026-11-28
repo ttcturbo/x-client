@@ -9,6 +9,8 @@ const path = require('path');
 const { requestJson, downloadFile } = require('./httpGet.cjs');
 
 const UA = 'X-Client/1.0 (mod injector)';
+// Overridable only so the Rust parity tests can point both versions at a local mock server.
+const API = process.env.XCLIENT_MODRINTH_API || 'https://api.modrinth.com';
 
 /**
  * Each project's jars live in their own folder (<cacheDir>/<slug>/), so the offline lookup is
@@ -58,7 +60,7 @@ async function resolveModrinthJar(projectSlug, gameVersions, loaders, cacheDir) 
     let versions;
     try {
       versions = await requestJson(
-        `https://api.modrinth.com/v2/project/${encodeURIComponent(projectSlug)}/version?${params}`,
+        `${API}/v2/project/${encodeURIComponent(projectSlug)}/version?${params}`,
         { headers: { 'User-Agent': UA } },
       );
     } catch (err) {

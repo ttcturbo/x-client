@@ -106,7 +106,7 @@ function requestJson(url, { headers = {}, timeoutMs = JSON_TIMEOUT_MS } = {}) {
       (res) => {
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
-        res.on('error', (err) => finish(noteFailure(err)));
+        res.on('error', (err) => fail(() => reasonError(req, err)));
         res.on('end', () => {
           if (!res.statusCode || res.statusCode >= 400) {
             noteSuccess();
@@ -141,23 +141,27 @@ function requestJson(url, { headers = {}, timeoutMs = JSON_TIMEOUT_MS } = {}) {
       if (err) reject(err);
       else resolve(value);
     };
+    // Build the error only if this is the first way the request ended, so a dropped
+    // connection that fires on both req and res counts as one failure.
+    const fail = (makeErr) => {
+      if (!settled) finish(makeErr());
+    };
 
-    req.on('error', (err) => {
-      if (req._xclientReason === 'cancel') {
-        finish(cancelledError());
-        return;
-      }
-      if (req._xclientReason === 'timeout') {
-        finish(noteFailure(timeoutError()));
-        return;
-      }
-      finish(noteFailure(err));
-    });
+    req.on('error', (err) => fail(() => reasonError(req, err)));
   });
+}
+
+/** Why a request ended early (Cancel or the idle timer), else the transport error itself. */
+function reasonError(req, err) {
+  if (req._xclientReason === 'cancel') return cancelledError();
+  if (req._xclientReason === 'timeout') return noteFailure(timeoutError());
+  return noteFailure(err);
 }
 
 /**
  * Download to disk. Idle connections are aborted; active transfers keep going.
+ * Writes to `<dest>.part` and renames when complete: an interrupted download must never
+ * leave a truncated jar at `dest` (or wipe a good one that was already there).
  */
 function downloadFile(url, dest, { headers = {}, idleMs = DOWNLOAD_IDLE_MS } = {}) {
   const blocked = rejectIfBlocked();
@@ -175,45 +179,68 @@ function downloadFile(url, dest, { headers = {}, idleMs = DOWNLOAD_IDLE_MS } = {
         return;
       }
       const lib = String(current).startsWith('http://') ? http : https;
+      const part = `${dest}.part`;
+      let out = null;
+      // A broken connection can raise several events (req error, res error, short body);
+      // only the first one counts, so one bad download is one failure, not two.
+      let ended = false;
+      const end = (makeErr) => {
+        if (ended) return;
+        ended = true;
+        clearIdle();
+        untrack();
+        if (!makeErr) return;
+        const err = makeErr();
+        if (!out) {
+          reject(err);
+          return;
+        }
+        out.destroy();
+        fs.rm(part, { force: true }, () => reject(err));
+      };
       const req = lib.get(
         current,
         { headers: { 'User-Agent': 'X-Client/1.0', ...headers } },
         (res) => {
           if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-            clearIdle();
-            untrack();
+            end(null);
             res.resume();
             dig(new URL(res.headers.location, current).toString(), redirects + 1);
             return;
           }
           if (!res.statusCode || res.statusCode >= 400) {
-            clearIdle();
-            untrack();
-            noteSuccess();
             res.resume();
-            reject(new Error(`Download failed (${res.statusCode})`));
+            end(() => {
+              noteSuccess();
+              return new Error(`Download failed (${res.statusCode})`);
+            });
             return;
           }
           fs.mkdirSync(path.dirname(dest), { recursive: true });
-          const out = fs.createWriteStream(dest);
+          out = fs.createWriteStream(part);
           res.on('data', bumpIdle);
           res.pipe(out);
           out.on('finish', () => {
-            clearIdle();
-            untrack();
-            noteSuccess();
-            out.close(() => resolve(dest));
+            out.close(() => {
+              if (ended) return;
+              // A connection that drops mid-body can still end the pipe: check it all arrived.
+              if (!res.complete) {
+                end(() => reasonError(req, new Error('aborted')));
+                return;
+              }
+              try {
+                fs.renameSync(part, dest);
+              } catch (err) {
+                end(() => noteFailure(err));
+                return;
+              }
+              end(null);
+              noteSuccess();
+              resolve(dest);
+            });
           });
-          out.on('error', (err) => {
-            clearIdle();
-            untrack();
-            reject(noteFailure(err));
-          });
-          res.on('error', (err) => {
-            clearIdle();
-            untrack();
-            reject(noteFailure(err));
-          });
+          out.on('error', (err) => end(() => noteFailure(err)));
+          res.on('error', (err) => end(() => reasonError(req, err)));
         },
       );
       const untrack = track(req);
@@ -234,19 +261,7 @@ function downloadFile(url, dest, { headers = {}, idleMs = DOWNLOAD_IDLE_MS } = {
         }, idleMs);
       };
       bumpIdle();
-      req.on('error', (err) => {
-        clearIdle();
-        untrack();
-        if (req._xclientReason === 'cancel') {
-          reject(cancelledError());
-          return;
-        }
-        if (req._xclientReason === 'timeout') {
-          reject(noteFailure(timeoutError()));
-          return;
-        }
-        reject(noteFailure(err));
-      });
+      req.on('error', (err) => end(() => reasonError(req, err)));
     };
     dig(url);
   });

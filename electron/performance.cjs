@@ -297,7 +297,7 @@ function boostedMaxMemory(maxMem, totalBytes = os.totalmem()) {
 function upsertOptionLine(text, key, value) {
   const re = new RegExp(`^${key}:.*$`, 'm');
   const line = `${key}:${value}`;
-  if (re.test(text)) return text.replace(re, line);
+  if (re.test(text)) return text.replace(re, () => line);
   const body = String(text || '').replace(/\s*$/, '');
   return `${body}${body ? '\n' : ''}${line}\n`;
 }
