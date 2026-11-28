@@ -1,7 +1,7 @@
 {
   "name": "x-client",
   "private": false,
-  "version": "1.0.25",
+  "version": "1.0.26",
   "description": "X Client, the Minecraft launcher",
   "author": "X Client",
   "license": "GPL-3.0-only",
