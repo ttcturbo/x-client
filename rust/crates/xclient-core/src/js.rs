@@ -530,6 +530,25 @@ pub fn locale_compare(a: &str, b: &str) -> std::cmp::Ordering {
         .compare(a, b)
 }
 
+/// `a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })`: digit runs compare
+/// as numbers (jdk-25.0.10 after jdk-25.0.9) and case/accents are ignored.
+pub fn locale_compare_numeric_base(a: &str, b: &str) -> std::cmp::Ordering {
+    use icu_collator::options::{CollatorOptions, Strength};
+    use icu_collator::CollatorPreferences;
+    use icu_collator::preferences::CollationNumericOrdering;
+    use std::sync::OnceLock;
+    static COLLATOR: OnceLock<icu_collator::CollatorBorrowed<'static>> = OnceLock::new();
+    COLLATOR
+        .get_or_init(|| {
+            let mut prefs = CollatorPreferences::default();
+            prefs.numeric_ordering = Some(CollationNumericOrdering::True);
+            let mut opts = CollatorOptions::default();
+            opts.strength = Some(Strength::Primary);
+            icu_collator::Collator::try_new(prefs, opts).expect("numeric collator")
+        })
+        .compare(a, b)
+}
+
 /// `fs.statSync(p).mtimeMs`.
 pub fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
     match meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
@@ -617,6 +636,14 @@ mod tests {
         let mut v = ["b", "a", "A", "_a", "-a", "a b", "ab", "a-b", "a_b", "a.b", "a+b", "a1", "10", "9", "B"];
         v.sort_by(|a, b| locale_compare(a, b));
         assert_eq!(v, ["_a", "-a", "10", "9", "a", "A", "a b", "a_b", "a-b", "a.b", "a+b", "a1", "ab", "b", "B"]);
+    }
+
+    #[test]
+    fn numeric_base_collation_like_node() {
+        // Node: v.sort((a, b) => b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' }))
+        let mut v = ["jdk-25", "jdk-25.0.10", "jdk-25.0.9", "JDK-25.0.2+7", "jdk-25.0.1-hotspot", "jdk-25a", "jdk-25.0.10b", "Jdk-25.0.10"];
+        v.sort_by(|a, b| locale_compare_numeric_base(b, a));
+        assert_eq!(v, ["jdk-25a", "jdk-25.0.10b", "jdk-25.0.10", "Jdk-25.0.10", "jdk-25.0.9", "JDK-25.0.2+7", "jdk-25.0.1-hotspot", "jdk-25"]);
     }
 
     #[test]

@@ -55,6 +55,7 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | gameFont | ✅ done | 5 seeds: every font over random options.txt files (CRLF, BOM, `$` in pack names, broken lines), saved choices of every shape, installed/missing Windows fonts, broken pack folders |
 | modpacks | ✅ done | 5 seeds: .mrpack, CurseForge, Prism/MultiMC and plain zips against a fake Modrinth / CurseForge API / CDN (mirrors, SHA-1 fallback, dropped connections, unsafe paths, nested manifests, other loaders) |
 | servers (+ NBT reader) | ✅ done | 5 seeds: servers.dat in big/little endian, gzipped, truncated and patched, odd field types (longs, numbers, lists), vanilla fallback, adding servers; status pings against fake Minecraft servers (good, split packets, wrong id, bad JSON, cut short, refused, bad ports) with the handshake echoed back |
+| javaRuntime | ✅ done | 5 seeds: required Java per version, finding Java in runtime folders and Program Files JDKs (numeric name order), Mojang runtime installs from a fake manifest (bad checksum, missing link, no javaw, redirects, dropped connection, files already there), Temurin 25 updates (fresh/stale/broken markers, lookup failures, bad checksum, archives without Java), progress events |
 | GPUI shell | 🟡 proof of concept | Window opens and draws; button calls the core over the network runtime (`--smoke`) |
 
 ### Bugs the harness found in the shipping Electron app (fixed in Node too)
@@ -80,6 +81,8 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
    `pingServerStatus` / `measureServerLatency` rejected instead of answering null, so adding
    such a server failed with an error, and one saved in servers.dat left an unhandled rejection
    in the Play tab's background icon refresh. They now answer null.
+9. **A dropped connection hung the Java download forever** (same shape as the modpack bug:
+   the response was piped with no handling for a cut connection). It now fails with "aborted".
 
 Found, not fixed yet: the Puffy Pixel bitmap font's glyph rows aren't all 16 wide (rows 4 and
 7 have 17, row 12 has 14, row 15 has 5). Minecraft wants equal rows, so it may not load in-game.
@@ -102,6 +105,9 @@ odd things there (writes into `Object.prototype`); the Rust port starts a fresh 
 - servers: a server that closes the connection mid-answer gets null at once instead of after
   the timeout. Hand-made varint lengths that overflow to negative read sizes (prismarine-nbt
   then reads backwards) aren't fuzzed; the cases corrupt files by truncating and patching.
+- javaRuntime: Node's runtime download has no idle limit; the Rust one gives up after 5
+  minutes without data. Progress events compare as a sorted list without the file name (ten
+  downloads run at once).
 - totemTexture's dev-only `makePreviewTransparent` (rewrites assets in the repo) isn't ported.
 - Transport errors are worded by each HTTP stack ("socket hang up", "connect ECONNREFUSED …" vs
   reqwest's text), so only the fact that one happened is compared. Status, offline, checksum and
@@ -126,11 +132,16 @@ both sides were pointed at folders that didn't exist and agreed on "nothing ther
 coverage counts (no jar ever installed or disabled) showed it; `run.cjs` now refuses any
 `$DIR` not followed by a separator.
 
+It happened again with javaRuntime: the fake manifests' download links still held a literal
+`$HOST` (the mock served those files as stored bytes), so every install failed with "Invalid
+URL" on both sides, and the two failures matched. The coverage tally (no install ever succeeding)
+gave it away; the mock now fills in `$HOST` in every text file it serves.
+
 ## Order
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next:** discs, javaRuntime, performance, stallWatch, shaders, skindex, skinmcCapes,
+**Next:** discs, performance, stallWatch, shaders, skindex, skinmcCapes,
 cosmetics, totem
 
 **Windows helpers (checked live, not by fixtures):** psHost, winFocus, winInput. The Rust

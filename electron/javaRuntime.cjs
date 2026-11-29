@@ -5,6 +5,9 @@ const http = require('http');
 const crypto = require('crypto');
 const { URL } = require('url');
 
+// The parity harness sends these fixed hosts to a local fake server (unset: the real ones).
+const via = (url) => (process.env.XCLIENT_HOST_PROXY ? url.replace(/^https:\/\//, `${process.env.XCLIENT_HOST_PROXY}/`) : url);
+
 const RUNTIME_ALL_URL =
   'https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json';
 
@@ -203,18 +206,37 @@ function downloadToFile(url, dest) {
           }
           const tmp = `${dest}.part`;
           const out = fs.createWriteStream(tmp);
+          // A connection dropped mid-file used to leave the Java install waiting forever.
+          let settled = false;
+          const fail = (err) => {
+            if (settled) return;
+            settled = true;
+            const cleanup = () => fs.rm(tmp, { force: true }, () => reject(err));
+            if (!out.closed) {
+              out.once('close', cleanup);
+              out.destroy();
+            } else cleanup();
+          };
+          res.on('error', fail);
+          res.on('aborted', () => fail(new Error('aborted')));
           res.pipe(out);
           out.on('finish', () => {
             out.close(() => {
+              if (settled) return;
+              if (!res.complete) {
+                fail(new Error('aborted'));
+                return;
+              }
               try {
                 fs.renameSync(tmp, dest);
+                settled = true;
                 resolve(dest);
               } catch (err) {
-                reject(err);
+                fail(err);
               }
             });
           });
-          out.on('error', reject);
+          out.on('error', fail);
         },
       );
       req.on('error', reject);
@@ -290,7 +312,7 @@ async function installJavaRuntime(app, { major, onLog } = {}) {
     message: `Looking up ${meta.label}…`,
   });
 
-  const all = await fetchJson(RUNTIME_ALL_URL);
+  const all = await fetchJson(via(RUNTIME_ALL_URL));
   const plat = platformKey();
   const list = all?.[plat]?.[component];
   if (!Array.isArray(list) || list.length === 0) {
@@ -433,7 +455,7 @@ async function ensureTemurin25(app, { onLog } = {}) {
 
   let asset;
   try {
-    const list = await fetchJson(TEMURIN_API);
+    const list = await fetchJson(via(TEMURIN_API));
     asset = Array.isArray(list) ? list.find((a) => a?.binary?.package?.link && /\.zip$/i.test(a.binary.package.name)) : null;
     if (!asset) throw new Error('no Windows x64 JRE listed');
   } catch (err) {

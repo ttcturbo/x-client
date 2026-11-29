@@ -13,6 +13,9 @@ const bytes = (n, seed = 7) => {
 
 function startMockServer(modrinth = {}) {
   const log = [];
+  // Set by GET /mode/<name> (both sides send it before a call), for fixed URLs whose answer
+  // a case needs to vary: __hosts entries can be { <mode>: target, default: target }.
+  let mode = 'default';
   const sockets = new Set();
   const server = http.createServer((req, res) => {
     const chunks = [];
@@ -35,6 +38,11 @@ function startMockServer(modrinth = {}) {
     // /<host>/<path>: a fixed public host the code under test was pointed here for
     // (XCLIENT_HOST_PROXY). Unknown files are 404s, so nothing reaches the real host.
     if (parts[0]?.includes('.')) return proxied(parts[0], parts.slice(1));
+
+    if (parts[0] === 'mode') {
+      mode = parts[1] || 'default';
+      return json(200, '{}');
+    }
 
     switch (`${parts[0]}/${parts[1]}`) {
       case 'json/ok': return json(200, '{"a":1.0,"b":[1,2.5,1e21],"c":"ü","d":null,"e":{"f":true}}');
@@ -91,14 +99,8 @@ function startMockServer(modrinth = {}) {
         res.writeHead(200, { 'Content-Length': 4000 });
         return res.write(bytes(1000));
       }
-      case 'dl/blob': {
-        // Bytes given by the case file (modrinth.__blobs[name], base64): real jars to install.
-        const blob = modrinth.__blobs?.[decodeURIComponent(parts[2])];
-        if (blob == null) return json(404, '{}');
-        const body = Buffer.from(blob, 'base64');
-        res.writeHead(200, { 'Content-Length': body.length });
-        return res.end(body);
-      }
+      // Bytes given by the case file (modrinth.__blobs[name], base64): jars, manifests, archives.
+      case 'dl/blob': return sendBlob(decodeURIComponent(parts[2]));
       case 'dl/304':
         res.writeHead(304);
         return res.end();
@@ -147,7 +149,9 @@ function startMockServer(modrinth = {}) {
     function sendBlob(name) {
       const blob = name == null ? null : modrinth.__blobs?.[name];
       if (blob == null) return json(404, '{}');
-      const body = Buffer.from(blob, 'base64');
+      let body = Buffer.from(blob, 'base64');
+      // Text files (manifests, API answers) may hold download links on this server.
+      if (body.includes('$HOST')) body = Buffer.from(body.toString('utf8').split('$HOST').join(`http://127.0.0.1:${server.address().port}`));
       res.writeHead(200, { 'Content-Length': body.length });
       return res.end(body);
     }
@@ -156,7 +160,8 @@ function startMockServer(modrinth = {}) {
       const key = rest.map(decodeURIComponent).join('/');
       if (host === 'api.modrinth.com' && rest[0] === 'v2' && rest[1] === 'version_file') return answer(modrinth.__byHash?.[rest[2]]);
       if (host === 'api.curse.tools') return answer(modrinth.__curse?.[`${rest[3]}/${rest[5]}`]);
-      const target = modrinth.__hosts?.[`${host}/${key}`];
+      let target = modrinth.__hosts?.[`${host}/${key}`];
+      if (target && typeof target === 'object') target = target[mode] ?? target.default;
       if (typeof target === 'string' && target.startsWith('redirect:')) {
         res.writeHead(302, { Location: target.slice(9).split('$HOST').join(`http://127.0.0.1:${server.address().port}`) });
         return res.end();

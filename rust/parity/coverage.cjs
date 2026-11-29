@@ -166,4 +166,18 @@ fromDump('servers', (fn, r, b, args) => {
   if (fn === 'addServer' && r === undefined) b('servers: add threw');
   if (fn === 'quickPlayForVersion' && r) b(`servers: quickPlay ${r.type}`);
 });
+fromDump('javaRuntime', (fn, r, b, args) => {
+  if (!['install', 'ensureTemurin', 'getJavaRequirement', 'findJdk25', 'findJavaInDir'].includes(fn)) return;
+  if (fn === 'findJdk25' || fn === 'findJavaInDir') return b(`javaRuntime: ${fn} ${r ? `found ${String(r).split('\\').slice(-3).join('\\')}` : 'none'}`);
+  if (fn === 'getJavaRequirement') {
+    if (!r) return b('javaRuntime: requirement threw');
+    const from = r.javaPath == null ? 'nothing' : /temurin/.test(r.javaPath) ? 'temurin' : /system-java/.test(r.javaPath) ? 'system' : r.programFilesJdk25 && r.javaPath === r.programFilesJdk25 ? 'program files' : 'local runtime';
+    return b(`javaRuntime: requirement Java ${r.major} from ${from}`);
+  }
+  if (r?.error) return b(`javaRuntime: ${fn} error ${r.error.replace(/ for .*| \(.*|: .*/, '')}`);
+  const x = r?.result;
+  if (fn === 'install') b(`javaRuntime: install ${x.alreadyInstalled ? 'already there' : `installed ${x.component}`}`);
+  if (fn === 'ensureTemurin') b(`javaRuntime: temurin ${x.updated ? 'updated' : x.message ? x.message.replace(/: .*/, '') : x.javaPath ? 'kept installed' : 'none'}${x.release ? ' +release' : ''}`);
+  if (r?.progress?.length) b(`javaRuntime: ${fn} progress events`);
+});
 console.log(Object.entries(tally).sort().map(([k, v]) => `${String(v).padStart(5)}  ${k}`).join('\n'));

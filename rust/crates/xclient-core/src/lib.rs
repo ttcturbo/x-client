@@ -9,6 +9,7 @@ pub mod game_font;
 pub mod http;
 pub mod hud_bridge;
 pub mod incompatible_mods;
+pub mod java_runtime;
 pub mod js;
 pub mod launcher_store;
 pub mod mod_download;

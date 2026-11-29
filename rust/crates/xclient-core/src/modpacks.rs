@@ -160,7 +160,7 @@ fn canonical(name: &str) -> String {
 }
 
 /// `zip.extractAllTo(dir, true)`.
-fn extract_all(zip: &Archive, dir: &str) -> Result<(), String> {
+pub(crate) fn extract_all(zip: &Archive, dir: &str) -> Result<(), String> {
     for (name, data) in &zip.entries {
         let rel = canonical(name);
         let target = if rel.is_empty() { js::resolve(dir) } else { js::path_join(&js::resolve(dir), &rel) };
