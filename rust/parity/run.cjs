@@ -87,6 +87,15 @@ async function checkModule(file, exe) {
 async function checkModuleInner(spec, exe) {
   const server = spec.mock ? await startMockServer(spec.mock) : null;
   const host = server?.base || '';
+  // Extra servers a case file runs itself (e.g. fake Minecraft servers); their `vars` are
+  // substituted in args and fixtures like $HOST.
+  const extra = spec.startServers ? await spec.startServers() : null;
+  const fillVars = (v) => {
+    if (!extra) return v;
+    let text = JSON.stringify(v);
+    for (const [k, val] of Object.entries(extra.vars)) text = text.split(k).join(String(val));
+    return JSON.parse(text);
+  };
   if (server) process.env.XCLIENT_MODRINTH_API = host;
   if (server) process.env.XCLIENT_HOST_PROXY = host;
   // Fresh Node modules per case file, like the fresh Rust process: otherwise a module loaded by
@@ -112,11 +121,11 @@ async function checkModuleInner(spec, exe) {
     if (c.fixture) {
       // Build once and copy: zips carry timestamps, so two builds would differ byte-for-byte.
       // `$HOST` may appear inside fixture files too (download links in a pack's index).
-      buildFixture(nodeDir, host ? JSON.parse(JSON.stringify(c.fixture).split('$HOST').join(host)) : c.fixture);
+      buildFixture(nodeDir, fillVars(host ? JSON.parse(JSON.stringify(c.fixture).split('$HOST').join(host)) : c.fixture));
       fs.cpSync(nodeDir, rustDir, { recursive: true, preserveTimestamps: true });
     }
-    nodeResults.push(await runNode(mod, spec, { ...c, args: subst(c.args, nodeDir, host) }));
-    rustCalls.push({ fn: `${spec.name}.${c.fn}`, args: subst(c.args, rustDir, host) });
+    nodeResults.push(await runNode(mod, spec, { ...c, args: fillVars(subst(c.args, nodeDir, host)) }));
+    rustCalls.push({ fn: `${spec.name}.${c.fn}`, args: fillVars(subst(c.args, rustDir, host)) });
   }
   const nodeLog = server ? server.log.splice(0) : [];
   const rustResults = await runRust(exe, rustCalls);
@@ -127,6 +136,7 @@ async function checkModuleInner(spec, exe) {
   }
   const rustLog = server ? server.log.splice(0) : [];
   if (server) await server.close();
+  if (extra) await extra.close();
 
   const failures = [];
   cases.forEach((c, i) => {

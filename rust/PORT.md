@@ -54,6 +54,7 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | modDownload | ✅ done | 5 seeds: version picks, dependency trees (by version id, cycles, past the depth limit, missing), failed/dead downloads, placing without resurrecting disabled/blocked jars, retiring older copies, finding mods by Fabric id |
 | gameFont | ✅ done | 5 seeds: every font over random options.txt files (CRLF, BOM, `$` in pack names, broken lines), saved choices of every shape, installed/missing Windows fonts, broken pack folders |
 | modpacks | ✅ done | 5 seeds: .mrpack, CurseForge, Prism/MultiMC and plain zips against a fake Modrinth / CurseForge API / CDN (mirrors, SHA-1 fallback, dropped connections, unsafe paths, nested manifests, other loaders) |
+| servers (+ NBT reader) | ✅ done | 5 seeds: servers.dat in big/little endian, gzipped, truncated and patched, odd field types (longs, numbers, lists), vanilla fallback, adding servers; status pings against fake Minecraft servers (good, split packets, wrong id, bad JSON, cut short, refused, bad ports) with the handshake echoed back |
 | GPUI shell | 🟡 proof of concept | Window opens and draws; button calls the core over the network runtime (`--smoke`) |
 
 ### Bugs the harness found in the shipping Electron app (fixed in Node too)
@@ -75,6 +76,10 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
    `.part`, fail on a dropped connection, and are renamed when complete.
 7. **A CurseForge file name could write outside the game folder.** The name comes from a
    third-party API (`..\..\x.bat` was joined as-is); only its last part is used now.
+8. **A server address with a bad port made the ping throw** (`host:99999`, `host:1.5`).
+   `pingServerStatus` / `measureServerLatency` rejected instead of answering null, so adding
+   such a server failed with an error, and one saved in servers.dat left an unhandled rejection
+   in the Play tab's background icon refresh. They now answer null.
 
 Found, not fixed yet: the Puffy Pixel bitmap font's glyph rows aren't all 16 wide (rows 4 and
 7 have 17, row 12 has 14, row 15 has 5). Minecraft wants equal rows, so it may not load in-game.
@@ -94,6 +99,9 @@ odd things there (writes into `Object.prototype`); the Rust port starts a fresh 
 - modpacks: downloads run six at a time on both sides, so requests and per-file log lines are
   compared as sorted lists. Two pack entries that write one file race on both sides, so cases
   don't list a file twice.
+- servers: a server that closes the connection mid-answer gets null at once instead of after
+  the timeout. Hand-made varint lengths that overflow to negative read sizes (prismarine-nbt
+  then reads backwards) aren't fuzzed; the cases corrupt files by truncating and patching.
 - totemTexture's dev-only `makePreviewTransparent` (rewrites assets in the repo) isn't ported.
 - Transport errors are worded by each HTTP stack ("socket hang up", "connect ECONNREFUSED …" vs
   reqwest's text), so only the fact that one happened is compared. Status, offline, checksum and
@@ -122,8 +130,7 @@ coverage counts (no jar ever installed or disabled) showed it; `run.cjs` now ref
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next:** discs, servers (NBT:
-`prismarine-nbt`), javaRuntime, performance, stallWatch, shaders, skindex, skinmcCapes,
+**Next:** discs, javaRuntime, performance, stallWatch, shaders, skindex, skinmcCapes,
 cosmetics, totem
 
 **Windows helpers (checked live, not by fixtures):** psHost, winFocus, winInput. The Rust

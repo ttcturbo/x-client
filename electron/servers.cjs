@@ -170,7 +170,15 @@ function pingServerStatus(address, { timeoutMs = 2500 } = {}) {
   if (!parsed) return Promise.resolve(null);
 
   return new Promise((resolve) => {
-    const socket = net.createConnection({ host: parsed.host, port: parsed.port });
+    let socket;
+    try {
+      socket = net.createConnection({ host: parsed.host, port: parsed.port });
+    } catch {
+      // A port like 99999 or 1.5 throws here; it used to reject, failing addServer and
+      // leaving an unhandled rejection in listServers' background icon refresh.
+      resolve(null);
+      return;
+    }
     let buf = Buffer.alloc(0);
     let settled = false;
     const startedAt = Date.now();
@@ -425,7 +433,13 @@ async function measureServerLatency(address, { timeoutMs = 2200 } = {}) {
   return new Promise((resolve) => {
     const startedAt = Date.now();
     let settled = false;
-    const socket = net.createConnection({ host: parsed.host, port: parsed.port });
+    let socket;
+    try {
+      socket = net.createConnection({ host: parsed.host, port: parsed.port });
+    } catch {
+      resolve(null); // bad port (see pingServerStatus)
+      return;
+    }
     const finish = (value) => {
       if (settled) return;
       settled = true;

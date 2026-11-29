@@ -24,6 +24,31 @@ function zipBuffer(entries) {
   return zip.toBuffer();
 }
 
+/**
+ * { nbt: <prismarine-nbt value>, format?: 'big' | 'little', gzip?: true, cut?: n, patch?: [[at, byte]] }
+ * written with prismarine-nbt itself; cut keeps the first n bytes, patch overwrites bytes.
+ */
+function nbtBuffer(spec) {
+  const nbt = require(path.resolve(__dirname, '..', '..', '..', 'node_modules', 'prismarine-nbt'));
+  // JSON can't hold BigInt: long values are given as strings.
+  const big = (node) => {
+    if (!node || typeof node !== 'object') return node;
+    if (node.type === 'long') return { ...node, value: BigInt(node.value) };
+    if (node.type === 'longArray') return { ...node, value: node.value.map((x) => BigInt(x)) };
+    if (node.type === 'compound') return { ...node, value: Object.fromEntries(Object.entries(node.value).map(([k, v]) => [k, big(v)])) };
+    if (node.type === 'list' && node.value?.type === 'compound') {
+      return { ...node, value: { ...node.value, value: node.value.value.map((c) => big({ type: 'compound', value: c }).value) } };
+    }
+    if (node.type === 'list' && node.value?.type === 'long') return { ...node, value: { ...node.value, value: node.value.value.map((x) => BigInt(x)) } };
+    return node;
+  };
+  let buf = nbt.writeUncompressed(big(spec.nbt), spec.format || 'big');
+  for (const [at, byte] of spec.patch || []) if (at < buf.length) buf[at] = byte;
+  if (spec.gzip) buf = require('zlib').gzipSync(buf);
+  if (spec.cut != null) buf = buf.subarray(0, spec.cut);
+  return buf;
+}
+
 function buildFixture(dir, fixture) {
   fs.mkdirSync(dir, { recursive: true });
   for (const [rel, spec] of Object.entries(fixture)) {
@@ -36,6 +61,7 @@ function buildFixture(dir, fixture) {
       if (spec.mtime != null) fs.utimesSync(file, spec.mtime, spec.mtime);
     }
     else if (spec.bytes != null) fs.writeFileSync(file, Buffer.from(spec.bytes, 'base64'));
+    else if (spec.nbt) fs.writeFileSync(file, nbtBuffer(spec));
     else if (spec.zip) {
       const zip = new AdmZip();
       fs.writeFileSync(file, zipBuffer(spec.zip));

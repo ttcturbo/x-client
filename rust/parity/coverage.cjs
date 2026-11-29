@@ -151,4 +151,19 @@ fromDump('modpacks', (fn, r, b) => {
   if (x.overrides) b(`modpacks: ${x.kind} overrides`);
   for (const l of r.logs) b(`modpacks: log ${l.replace(/ · .*|: .*| \d.*|CurseForge file .*/, '').slice(0, 50)}`);
 });
+fromDump('servers', (fn, r, b, args) => {
+  if (fn === 'pingServerStatus' || fn === 'measureServerLatency') {
+    if (!r) return b(`servers: ${fn} null`);
+    if (fn === 'measureServerLatency') return b(`servers: measure via ${r.source}`);
+    b(`servers: ping ok${r.icon ? ' +icon' : ''}${/\|/.test(r.description) ? ' (handshake echoed)' : ''}`);
+    return;
+  }
+  if (fn === 'listServers' && r) {
+    b(`servers: list ${r.servers.length ? 'with servers' : 'empty'}`);
+    if (r.servers.some((s) => s.icon)) b('servers: list has icons');
+  }
+  if (fn === 'addServer' && r) b(`servers: add ${r.ok ? (r.alreadyExists ? 'exists' : 'added') : 'rejected'}${r.servers?.some((s) => s.icon) ? ' (icons)' : ''}`);
+  if (fn === 'addServer' && r === undefined) b('servers: add threw');
+  if (fn === 'quickPlayForVersion' && r) b(`servers: quickPlay ${r.type}`);
+});
 console.log(Object.entries(tally).sort().map(([k, v]) => `${String(v).padStart(5)}  ${k}`).join('\n'));

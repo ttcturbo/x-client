@@ -4,6 +4,7 @@
 
 mod batch3;
 mod batch4;
+mod batch5;
 
 use serde_json::{Value, json};
 use std::io::Read;
@@ -71,6 +72,7 @@ fn call(name: &str, args: &[Value]) -> Result<Value, String> {
             return net_call(name, args).map_err(|e| net_error_class(&e));
         }
         name if batch4::handles(name) => return batch4::call(name, args),
+        name if batch5::handles(name) => return batch5::call(name, args),
         other => return batch3::call(other, args),
     })
 }
