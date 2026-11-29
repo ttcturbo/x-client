@@ -86,6 +86,11 @@ impl Archive {
         Ok(Archive { entries })
     }
 
+    /// Files (not folders) as stored: name and data, in archive order.
+    pub fn entries_with_data(&self) -> Vec<(String, Vec<u8>)> {
+        self.entries.iter().filter(|(n, _)| !is_dir_name(n)).cloned().collect()
+    }
+
     /// Entry names with `\` turned into `/`.
     pub fn names(&self) -> Vec<String> {
         self.entries.iter().map(|(n, _)| n.replace('\\', "/")).collect()

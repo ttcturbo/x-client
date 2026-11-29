@@ -4,6 +4,7 @@
 pub mod appearance;
 pub mod cape_gallery;
 pub mod clock;
+pub mod cosmetics;
 pub mod elytra_bake;
 pub mod game_font;
 pub mod http;
@@ -27,5 +28,10 @@ pub mod png;
 pub mod privacy;
 pub mod resource_packs;
 pub mod servers;
+pub mod shaders;
+pub mod skindex;
+pub mod skinmc_capes;
+pub mod totem;
 pub mod totem_texture;
+pub mod video_bridge;
 pub mod x_totem;

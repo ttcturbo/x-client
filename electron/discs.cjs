@@ -588,7 +588,8 @@ function stripIncompatible(text) {
     const parsed = JSON.parse(m[1]);
     if (!Array.isArray(parsed)) return text;
     const next = parsed.filter((x) => String(x) !== PACK_ENTRY);
-    return text.replace(re, `incompatibleResourcePacks:${JSON.stringify(next)}`);
+    // A function, so `$&` or `$1` in a pack name is not read as a replacement pattern.
+    return text.replace(re, () => `incompatibleResourcePacks:${JSON.stringify(next)}`);
   } catch {
     return text;
   }

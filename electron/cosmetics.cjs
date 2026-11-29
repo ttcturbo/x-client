@@ -6,6 +6,10 @@ const http = require('http');
 const { pathToFileURL } = require('url');
 const AdmZip = require('adm-zip');
 
+// The parity harness sends fixed hosts to a local fake server (unset: the real ones).
+const via = (url) => (process.env.XCLIENT_HOST_PROXY ? url.replace(/^https:\/\//, `${process.env.XCLIENT_HOST_PROXY}/`) : url);
+const MODRINTH_API = process.env.XCLIENT_MODRINTH_API || 'https://api.modrinth.com';
+
 function cosmeticsRoot(app) {
   return path.join(app.getPath('appData'), '.xclient', 'cosmetics');
 }
@@ -328,12 +332,15 @@ function downloadBuffer(url) {
             }
             const chunks = [];
             res.on('data', (c) => chunks.push(c));
-            res.on('end', () => resolve(Buffer.concat(chunks)));
+            // A dropped connection used to leave the import waiting forever (no 'end' comes).
+            res.on('error', reject);
+            res.on('aborted', () => reject(new Error('aborted')));
+            res.on('end', () => (res.complete ? resolve(Buffer.concat(chunks)) : reject(new Error('aborted'))));
           },
         );
         req.on('error', reject);
       };
-      dig(url);
+      dig(via(url));
     });
   });
 }
@@ -409,7 +416,7 @@ async function importFromModrinth(app, { projectId, kind = 'skin', title } = {})
   ensureDirs(app);
 
   const versions = await fetchJson(
-    `https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}/version`,
+    `${MODRINTH_API}/v2/project/${encodeURIComponent(projectId)}/version`,
   );
   if (!Array.isArray(versions) || versions.length === 0) {
     return { ok: false, message: 'No files found on Modrinth for this project.' };

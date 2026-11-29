@@ -67,6 +67,56 @@ const escapeForJson = (s) => JSON.stringify(s).slice(1, -1);
 const subst = (args, dir, host) =>
   JSON.parse(JSON.stringify(args).split('$DIR').join(escapeForJson(dir)).split('$HOST').join(escapeForJson(host)));
 
+/**
+ * File contents in a fixture may name the case folder: `$JDIR` as it appears inside JSON
+ * (escaped), `$DIR` as a raw path. Only contents are touched, never the fixture's file names.
+ */
+function contentDirs(fixture, dir) {
+  const fill = (s) => s.split('$JDIR').join(escapeForJson(dir)).split('$DIR').join(dir);
+  return Object.fromEntries(
+    Object.entries(fixture).map(([k, v]) => [k, typeof v === 'string' ? fill(v) : v && typeof v.text === 'string' ? { ...v, text: fill(v.text) } : v]),
+  );
+}
+
+/** After copying the Node side's fixture, files that name the Node folder name the Rust one. */
+function retargetFiles(nodeDir, rustDir) {
+  const pairs = [
+    [escapeForJson(nodeDir), escapeForJson(rustDir)],
+    [nodeDir, rustDir],
+  ];
+  const walk = (d) => {
+    for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+      const full = path.join(d, ent.name);
+      if (ent.isDirectory()) {
+        walk(full);
+        continue;
+      }
+      const buf = fs.readFileSync(full);
+      if (!buf.includes(nodeDir) && !buf.includes(escapeForJson(nodeDir))) continue;
+      let text = buf.toString('utf8');
+      for (const [from, to] of pairs) text = text.split(from).join(to);
+      const st = fs.statSync(full);
+      fs.writeFileSync(full, text);
+      fs.utimesSync(full, st.atime, st.mtime);
+    }
+  };
+  walk(rustDir);
+}
+
+/**
+ * cpSync keeps file times only, and folders get the time they were made. Code that reads a
+ * folder's mtime (shader folder packs) needs both sides alike: every fixture folder gets one
+ * fixed whole-second time on both.
+ */
+function copyDirTimes(src, dst) {
+  for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
+    if (ent.isDirectory()) copyDirTimes(path.join(src, ent.name), path.join(dst, ent.name));
+  }
+  const fixed = 1_700_000_000;
+  fs.utimesSync(src, fixed, fixed);
+  fs.utimesSync(dst, fixed, fixed);
+}
+
 /** Key order is not meaningful; sort keys so {a,b} and {b,a} compare equal. */
 function canonical(v) {
   if (Array.isArray(v)) return v.map(canonical);
@@ -121,8 +171,10 @@ async function checkModuleInner(spec, exe) {
     if (c.fixture) {
       // Build once and copy: zips carry timestamps, so two builds would differ byte-for-byte.
       // `$HOST` may appear inside fixture files too (download links in a pack's index).
-      buildFixture(nodeDir, fillVars(host ? JSON.parse(JSON.stringify(c.fixture).split('$HOST').join(host)) : c.fixture));
+      buildFixture(nodeDir, contentDirs(fillVars(host ? JSON.parse(JSON.stringify(c.fixture).split('$HOST').join(host)) : c.fixture), nodeDir));
       fs.cpSync(nodeDir, rustDir, { recursive: true, preserveTimestamps: true });
+      retargetFiles(nodeDir, rustDir);
+      copyDirTimes(nodeDir, rustDir);
     }
     nodeResults.push(await runNode(mod, spec, { ...c, args: fillVars(subst(c.args, nodeDir, host)) }));
     rustCalls.push({ fn: `${spec.name}.${c.fn}`, args: fillVars(subst(c.args, rustDir, host)) });
@@ -147,13 +199,19 @@ async function checkModuleInner(spec, exe) {
       JSON.stringify(canonical(v)).split(escapeForJson(nodeDir)).join('$DIR').split(escapeForJson(rustDir)).join('$DIR');
     // Optional per-module cleanup of text that legitimately differs (OS error wording).
     const clean = spec.normalize || ((v) => v);
-    const a = norm(clean(nodeResults[i]));
-    const b = norm(clean(rustResults[i]));
+    // `normalizeText` (optional) cleans the final strings of results and files alike, e.g. ids
+    // derived from a file's path.
+    const text = spec.normalizeText || ((s) => s);
+    const a = text(norm(clean(nodeResults[i])));
+    const b = text(norm(clean(rustResults[i])));
     let fsA = '';
     let fsB = '';
     if (c.fixture) {
-      fsA = JSON.stringify(snapshot(nodeDir));
-      fsB = JSON.stringify(snapshot(rustDir));
+      // Files can hold the folder too (a library.json listing absolute paths), escaped twice
+      // once the file's text sits inside the snapshot JSON.
+      const swap = (s, dir) => s.split(escapeForJson(escapeForJson(dir))).join('$DIR').split(escapeForJson(dir)).join('$DIR');
+      fsA = text(swap(JSON.stringify(snapshot(nodeDir)), nodeDir));
+      fsB = text(swap(JSON.stringify(snapshot(rustDir)), rustDir));
     }
     if (a !== b || fsA !== fsB) failures.push({ i, c, node: a, rust: b, fsNode: fsA, fsRust: fsB });
   });

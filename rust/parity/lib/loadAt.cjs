@@ -9,8 +9,9 @@ const vm = require('vm');
 
 const ELECTRON = path.resolve(__dirname, '..', '..', '..', 'electron');
 
-function loadAt(file, dirname) {
-  const src = fs.readFileSync(path.join(ELECTRON, file), 'utf8');
+/** `suffix` is appended to the source, e.g. to expose functions the module keeps private. */
+function loadAt(file, dirname, suffix = '') {
+  const src = fs.readFileSync(path.join(ELECTRON, file), 'utf8') + suffix;
   const fn = vm.compileFunction(src, ['exports', 'require', 'module', '__filename', '__dirname'], { filename: file });
   const mod = { exports: {} };
   const req = (p) => require(p.startsWith('.') ? path.join(ELECTRON, p) : require.resolve(p, { paths: [ELECTRON] }));

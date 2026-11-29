@@ -109,6 +109,18 @@ run('performance', (fn, r, b, args) => {
   if (fn === 'mergeJvmArgs') b(`performance: merge ${r.length > 20 ? 'with G1 tuning' : r.length > args[0]?.length ? 'diagnostics only' : 'unchanged'}`);
   if (/boosted/.test(fn)) b(`performance: ${fn} ${String(r) === String(args[0]) ? 'kept' : 'changed'}`);
 });
+run('skindex', (fn, r, b, args) => {
+  if (fn === 'parse') {
+    b(`skindex: parse ${r.length ? 'found skins' : 'none'}`);
+    for (const it of r) {
+      b(`skindex: title from ${/^Skin \d/.test(it.title) ? 'id' : args[0].includes(`alt="${it.title}`) || /&|'|"|<|  /.test(it.title) ? 'alt' : 'slug or alt'}`);
+      if (/%/.test(it.iconUrl)) b('skindex: url percent-encoded');
+    }
+    const blocks = (args[0].match(/(?:😀){196,198}/gu) || []).map((s) => [...s].length);
+    for (const n of blocks) b(`skindex: gap of ${n} emoji (${n * 2} units)`);
+  }
+  if (fn === 'detectHasMore') b(`skindex: hasMore=${r}`);
+});
 /**
  * Modules that talk to the mock server: tally the Node results run.cjs saved with
  * PARITY_DUMP=<dir> (node rust/parity/run.cjs perfMods with that variable set, then this).
@@ -195,5 +207,31 @@ fromDump('javaRuntime', (fn, r, b, args) => {
   if (fn === 'install') b(`javaRuntime: install ${x.alreadyInstalled ? 'already there' : `installed ${x.component}`}`);
   if (fn === 'ensureTemurin') b(`javaRuntime: temurin ${x.updated ? 'updated' : x.message ? x.message.replace(/: .*/, '') : x.javaPath ? 'kept installed' : 'none'}${x.release ? ' +release' : ''}`);
   if (r?.progress?.length) b(`javaRuntime: ${fn} progress events`);
+});
+fromDump('shaders', (fn, r, b) => {
+  if (fn === 'ensure' && r) {
+    if (r.error) return b(`shaders: ensure threw`);
+    const x = r.result;
+    b(`shaders: ensure ${x.skipped ? 'skipped' : x.ok ? `ok ${x.installed.join('+')}` : `failed: ${x.message.slice(0, 45)}`}`);
+    for (const l of r.logs) if (/updating|downloading/.test(l)) b(`shaders: log ${l.replace(/[\d.]+.*$/, '').slice(0, 50)}`);
+  }
+  if (fn === 'download' && r) b(`shaders: download ${r.ok ? 'ok' : r.error ? `error ${r.error.slice(0, 30)}` : r.message}`);
+  if (fn === 'setActive' && r) b(`shaders: setActive ${r.message.replace(/^.* will load/, '<pack> will load')}`);
+  if ((fn === 'list') && r) b(`shaders: list ${r.packs.length} packs, active=${Boolean(r.active)}, problem=${Boolean(r.loaderProblem)}`);
+});
+fromDump('cosmetics', (fn, r, b) => {
+  if (r === undefined) return b(`cosmetics: ${fn} threw`);
+  if (r?.threw) return b(`cosmetics: ${fn} threw ${r.threw.slice(0, 30)}`);
+  const extra = r.entry ? (r.entry.reused ? ' (reused existing)' : ' (new entry)') : '';
+  b(`cosmetics: ${fn} ${r.ok ? 'ok' : 'not ok'} ${String(r.message || '').replace(/“.*”/, '“…”').slice(0, 50)}${extra}`);
+  if (fn === 'list' && r.capes?.some((c) => c.source === 'builtin')) b('cosmetics: list has the built-in cape');
+  if (r.skins?.length > 100) b('cosmetics: big library (trim)');
+});
+fromDump('totem', (fn, r, b) => {
+  if (r === undefined) return b(`totem: ${fn} threw`);
+  if (fn === 'listPackTotems') return b(`totem: packs found ${r.packs.length ? `${Math.min(r.packs.length, 3)}+` : 0}${r.packs.some((p) => p.frames > 1) ? ' (animated)' : ''}`);
+  if (fn === 'ensureTotemPack') return b(`totem: ensure enabled=${r.enabled}`);
+  const m = String(r.message || '').replace(/·.*|\d[\d.]*s/g, '…').slice(0, 55);
+  b(`totem: ${fn} ${r.ok ? 'ok' : 'not ok'} ${m}${r.needsClip ? ' [needsClip]' : ''}${r.textureFrames > 1 ? ' [animated]' : ''}${r.xTotem ? ' [x totem]' : ''}`);
 });
 console.log(Object.entries(tally).sort().map(([k, v]) => `${String(v).padStart(5)}  ${k}`).join('\n'));

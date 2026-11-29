@@ -9,6 +9,8 @@ const path = require('path');
 const { requestJson, downloadFile } = require('./httpGet.cjs');
 
 const UA = 'X-Client/1.0 (shaders)';
+// The parity harness points this at a local fake Modrinth.
+const API = process.env.XCLIENT_MODRINTH_API || 'https://api.modrinth.com';
 const PACK_RE = /\.zip$/i;
 const LOADER_CACHE = 'shader-loader-cache';
 const LOADER_NAMES = { iris: 'Iris', sodium: 'Sodium' };
@@ -303,7 +305,7 @@ function addShaderFiles(app, filePaths) {
 async function downloadShader(app, projectId) {
   const params = new URLSearchParams({ loaders: JSON.stringify(['iris']) });
   const versions = await requestJson(
-    `https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}/version?${params}`,
+    `${API}/v2/project/${encodeURIComponent(projectId)}/version?${params}`,
     { headers: { 'User-Agent': UA } },
   );
   for (const ver of Array.isArray(versions) ? versions : []) {
@@ -347,7 +349,7 @@ async function fetchLoaderJar(slug, mcVersion, cacheDir, accept) {
       game_versions: JSON.stringify([game]),
     });
     const versions = await requestJson(
-      `https://api.modrinth.com/v2/project/${slug}/version?${params}`,
+      `${API}/v2/project/${slug}/version?${params}`,
       { headers: { 'User-Agent': UA } },
     );
     // Stable releases before betas/alphas (a Sodium beta broke Iris); newest first within each.

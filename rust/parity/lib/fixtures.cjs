@@ -94,7 +94,9 @@ function snapshot(dir) {
       else {
         const buf = fs.readFileSync(full);
         // PNGs: compared by pixels (after a chunk/CRC check), not by compressed bytes.
-        out[rel] = buf.subarray(0, 8).equals(SIG) ? pngSummary(buf) : buf.toString('utf8');
+        // Ogg (ffmpeg output): compared without the random stream serial (lib/ogg.cjs).
+        const { isOgg, oggSummary } = require('./ogg.cjs');
+        out[rel] = buf.subarray(0, 8).equals(SIG) ? pngSummary(buf) : isOgg(buf) ? oggSummary(buf) : buf.toString('utf8');
       }
     }
   };

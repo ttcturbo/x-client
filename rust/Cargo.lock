@@ -7025,6 +7025,7 @@ name = "xclient-core"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "getrandom 0.3.4",
  "icu_collator",
  "indexmap",
  "libm",
@@ -7042,6 +7043,8 @@ name = "xclient-parity"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "sha1",
+ "tokio",
  "xclient-core",
 ]
 

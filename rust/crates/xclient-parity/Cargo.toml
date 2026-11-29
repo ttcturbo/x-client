@@ -4,5 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+sha1 = "0.10"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 xclient-core = { version = "0.1.0", path = "../xclient-core" }
+tokio = { version = "1.54.1", features = ["net", "io-util", "rt-multi-thread"] }

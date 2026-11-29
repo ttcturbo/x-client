@@ -341,7 +341,11 @@ pub fn regex(pattern: &str, ignore_case: bool) -> regex::Regex {
                     ('S', false) => out.push_str(&format!("[^{JS_WS}]")),
                     // JS `\b` is an ASCII word boundary; Rust's default one is Unicode.
                     ('b', false) => out.push_str(r"(?-u:\b)"),
-                    ('D' | 'S' | 'w' | 'W' | 'b' | 'B', _) => panic!("\\{e} not supported by js::regex"),
+                    // JS `\w` (without the u flag) is ASCII only, even with `i`.
+                    ('w', false) => out.push_str("[A-Za-z0-9_]"),
+                    ('w', true) => out.push_str("A-Za-z0-9_"),
+                    ('W', false) => out.push_str("[^A-Za-z0-9_]"),
+                    ('D' | 'S' | 'W' | 'b' | 'B', _) => panic!("\\{e} not supported by js::regex"),
                     _ => {
                         out.push('\\');
                         out.push(e);
@@ -549,6 +553,41 @@ pub fn locale_compare_numeric_base(a: &str, b: &str) -> std::cmp::Ordering {
         .compare(a, b)
 }
 
+/// `a.localeCompare(b, undefined, { sensitivity: 'base' })`: case and accents ignored.
+pub fn locale_compare_base(a: &str, b: &str) -> std::cmp::Ordering {
+    use icu_collator::options::{CollatorOptions, Strength};
+    use std::sync::OnceLock;
+    static COLLATOR: OnceLock<icu_collator::CollatorBorrowed<'static>> = OnceLock::new();
+    COLLATOR
+        .get_or_init(|| {
+            let mut opts = CollatorOptions::default();
+            opts.strength = Some(Strength::Primary);
+            icu_collator::Collator::try_new(Default::default(), opts).expect("base collator")
+        })
+        .compare(a, b)
+}
+
+/// `parseInt(s, 10)`: leading whitespace, a sign, then the leading digits; NaN without digits.
+pub fn parse_int(s: &str) -> f64 {
+    let t = s.trim_start_matches(is_js_whitespace);
+    let (neg, rest) = match t.as_bytes().first() {
+        Some(b'-') => (true, &t[1..]),
+        Some(b'+') => (false, &t[1..]),
+        _ => (false, t),
+    };
+    let digits: &str = &rest[..rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len())];
+    if digits.is_empty() {
+        return f64::NAN;
+    }
+    let n: f64 = digits.parse().unwrap_or(f64::NAN);
+    if neg { -n } else { n }
+}
+
+/// `a < b` on JS strings: UTF-16 code unit order.
+pub fn utf16_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
 /// `fs.statSync(p).mtimeMs`.
 pub fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
     match meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
@@ -636,6 +675,31 @@ mod tests {
         let mut v = ["b", "a", "A", "_a", "-a", "a b", "ab", "a-b", "a_b", "a.b", "a+b", "a1", "10", "9", "B"];
         v.sort_by(|a, b| locale_compare(a, b));
         assert_eq!(v, ["_a", "-a", "10", "9", "a", "A", "a b", "a_b", "a-b", "a.b", "a+b", "a1", "ab", "b", "B"]);
+    }
+
+    #[test]
+    fn word_class_is_ascii() {
+        // Node: 'ü x-y.z'.replace(/[^\w.-]+/g, '_') === '_x-y.z'; /\w/.test('é') === false
+        assert_eq!(regex(r"[^\w.-]+", false).replace_all("ü x-y.z", "_"), "_x-y.z");
+        assert!(!regex(r"\w", true).is_match("é"));
+        assert!(regex(r"^\w+$", false).is_match("A_9"));
+    }
+
+    #[test]
+    fn parse_int_like_node() {
+        let cases = [("1", 1.0), ("12a", 12.0), ("  7", 7.0), (" -3", -3.0), ("+4", 4.0), ("0x1F", 0.0), ("1e3", 1.0), ("3.9", 3.0), ("\u{a0}5", 5.0), ("99999999999999999999", 1e20), ("\t\n8", 8.0)];
+        for (s, want) in cases {
+            assert_eq!(parse_int(s), want, "{s:?}");
+        }
+        assert!(parse_int("").is_nan() && parse_int("a").is_nan());
+    }
+
+    #[test]
+    fn base_collation_like_node() {
+        // Node: v.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+        let mut v = ["Beta.zip", "alpha.zip", "Alpha.zip", "b.zip", "10.zip", "9.zip", "é.zip", "e.zip", "_x.zip", "Z.zip"];
+        v.sort_by(|a, b| locale_compare_base(a, b));
+        assert_eq!(v, ["_x.zip", "10.zip", "9.zip", "alpha.zip", "Alpha.zip", "b.zip", "Beta.zip", "é.zip", "e.zip", "Z.zip"]);
     }
 
     #[test]
