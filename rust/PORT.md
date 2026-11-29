@@ -63,6 +63,8 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | cosmetics | ✅ done | 5 seeds: the skins/capes library over library.json files of every shape (missing files, same picture saved twice, favorites, the 120-item trim, the built-in cape), imports from disk, data URLs, https URLs (allowed/blocked hosts, redirects, failures) and Modrinth (PNGs, zips of textures), favorites, renames, removal |
 | totem | ✅ done | 5 seeds: Totems page state, textures from PNGs / skins / resource packs (zip, folder, .zip.disabled, animated strips) / URLs, the X totem following the accent, clearing, pop sounds (built-in, saved, legacy custom_pop.ogg, clip requests, removing one), the launch step. Sounds go through the bundled ffmpeg on both sides: every seed probes, previews and loads a real 6 s WAV |
 | discs | ✅ done | 5 seeds (305 cases each): Music Discs page state, songs from files and from YouTube (a fake yt-dlp whose URL picks private / removed / age-restricted / no audio / long; yt-dlp found in tools/, downloaded from a fake GitHub, or a corrupt download), jukebox (mono) vs ears (stereo) re-encodes through the bundled ffmpeg, re-encoding old tracks and fetching missing YouTube titles at launch, volumes, previews, clearing, the resource pack + per-world datapack (disc lengths and icons from client jars in versions/ or a Fabric dev setup), hand-edited discs.json (arrays where objects belong, strings as entries). A planted bug (jukebox encoded stereo) fails 29 cases |
+| profileShareHost | ✅ done | 5 seeds (403 cases, 1150–1270 identical requests each): publishing to a fake paste.rs and pastes.dev (ids as text, links, Location headers, JSON key/id of every type, `null`, redirects followed / looping / without Location, resets, BOMs, broken UTF-8) and fetching a share back (texts that are or aren't X Client profiles by `JSON.parse`'s rules: duplicate keys, lone surrogates, 20 000-deep arrays). Planted bugs (profile truthiness, the `null` fallback) fail 29 cases |
+| libraryExport | ✅ done | 5 seeds (284 cases): zipping the mods / resource packs library for export (stubbed save dialog: cancelled, no extension, `.ZIP`, missing parent folders, a read-only zip to replace, a folder in the way, a file in the way) or sharing (temp folder), over libraries with dot files, temp names, X Client's own jars, Unicode and case-sorted names, nested and empty folders, read-only files and file times from 1970 to 2108. Zips compare header by header (order, flags, method, DOS time, CRC, sizes, attributes, data); only the deflate bytes differ. Planted bugs (no sort; read-only ignored) fail 28 and 49 cases. The dialog, clipboard and Explorer stay with the app as callbacks |
 | videoModBridge | ✅ done | 5 seeds of scripted fake-mod sessions over a real socket: handshake (right/wrong token), JSON / raw / oversized packets, a new game replacing the old connection, messages and frames (full, dirty rects, clamped and out-of-range) with the server's events. Frame skipping when the mod is 8 MB behind isn't covered |
 | capeProviderInject | ✅ done | 5 seeds: Cape Provider's config.json over existing configs of every shape, installing Cape Provider + Fabric API against a fake Modrinth (existing/disabled jars, 1.21.x fallbacks, missing builds) |
 | screenshots (list) | ✅ done | 5 seeds: the gallery list (Minecraft-named shots dated in local time incl. a DST gap and overlap in Pacific time, rolled-over fields, other images by mtime) and resolving a picked name. Serving, opening and watching are app work |
@@ -116,6 +118,10 @@ is given, then follows redirects to any host (http, 127.0.0.1, LAN). Only a PNG 
 the exposure is small, but the check doesn't hold after a redirect. `[::1]` isn't blocked either
 (URL's hostname has the brackets).
 
+Found, not fixed yet: exporting mods / resource packs to a name that is an existing folder
+(`backup.zip\`) says "Exported N mods" and writes nothing: adm-zip's `writeFileTo` returns false
+for a folder and `writeZip` ignores it. The port keeps it.
+
 Found, not fixed yet: FPS Boost's `pinLauncher` setting is saved but never read back
 (`loadSettings` rebuilds the settings without it), so turning it off would only last until the
 next load. The UI has no toggle for it today; the port keeps the behaviour.
@@ -155,6 +161,13 @@ odd things there (writes into `Object.prototype`); the Rust port starts a fresh 
 - discs: Node keeps the client jar's disc lengths and icons for the app's lifetime; the Rust port
   reads them on each call, so a jar replaced while the launcher runs shows up at once. A title
   cut at 80 characters through the middle of an emoji keeps the whole emoji (Node keeps half).
+- profileShareHost: share texts are read with `js_json` (JSON.parse's rules: lone surrogates
+  allowed, no depth limit) instead of serde_json. `String()` of a pastes.dev key nested deeper
+  than 3119 arrays is a RangeError in Node 24 (caught, then the reply text is used); the port
+  uses the same depth, but Electron's stack may allow a different one.
+- libraryExport: adm-zip fills its error templates in place, so "There is a file in the way"
+  names the first blocked path for the rest of the process; the port does the same. Cases use
+  it once per run, since other modules share Node's copy of adm-zip.
 - totemTexture's dev-only `makePreviewTransparent` (rewrites assets in the repo) isn't ported.
 - Transport errors are worded by each HTTP stack ("socket hang up", "connect ECONNREFUSED …" vs
   reqwest's text), so only the fact that one happened is compared. Status, offline, checksum and
@@ -197,6 +210,13 @@ fixed, and every seed now converts a real WAV.
 discs' first run downloaded the real yt-dlp from GitHub on the Node side (discs.cjs had no
 `via()` hook for the fake server). It now has one, and the two sides agree.
 
+profileShareHost's first pass found undici's `text()` drops up to two leading BOMs (one itself,
+one in its TextDecoder), not one; a three-BOM case and a half-BOM case now pin it down.
+
+libraryExport's first run differed only in the date in the default file name: `new Date()`
+ignores the frozen `Date.now`, so that case file freezes the constructor too. A planted bug that
+dropped the 2107 year wrap passed, rightly: shifting the date into 16 bits drops the same bits.
+
 This file itself was damaged once the same way: a `` $` `` in a bug note was expanded by a JS
 `replace`, pasting the top of the file into the middle of the list. Edits now go through tools
 that write text as given.
@@ -205,9 +225,9 @@ that write text as given.
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next:** profileShareHost (publish/fetch a shared profile; a mock paste service), then
-libraryExport's zip building (which mods/packs go in; the save dialog, clipboard and Explorer
-stay with the app).
+**Next:** capeReview (cape submissions to exorcism.site and Mojang's player certificates,
+against a mock; sign-in stubbed), then capeSync (Supabase sync, same way). skins needs auth's
+tokens, so it waits for auth.
 
 **Checked with you there:** discordPresence. A test would register a protocol handler in the
 Windows registry (`discord-rpc`'s `register`) and talk to `discord-ipc-0`, which is the real

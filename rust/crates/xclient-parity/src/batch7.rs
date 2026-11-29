@@ -13,6 +13,8 @@ use xclient_core::{http, js};
 
 pub fn handles(name: &str) -> bool {
     name.starts_with("videoModBridge.") || name.starts_with("capeProviderInject.") || name.starts_with("screenshots.") || name.starts_with("discs.")
+        || name.starts_with("profileShareHost.")
+        || name.starts_with("libraryExport.")
 }
 
 /// discs: `[dir, opts, modeUrl]`, app data in `<dir>\appdata`, home in `<dir>\home`, the
@@ -55,6 +57,60 @@ fn discs_call(name: &str, args: &[Value]) -> Result<Value, String> {
         "discs.ensureDiscPack" => rt.block_on(discs::ensure_disc_pack(&p, &s(1))).map_err(threw),
         other => Err(format!("unknown fn {other}")),
     }
+}
+
+/// profileShareHost: `[modeUrl, payload?]` (no payload = undefined); the mode URL picks what
+/// the fake paste services answer.
+fn share_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::profile_share as share;
+    if name == "profileShareHost.cleanPasteId" {
+        return Ok(json!(share::clean_paste_id(args.first())));
+    }
+    let rt = http::runtime();
+    if let Some(url) = args.first().and_then(Value::as_str).filter(|u| u.contains("/mode/")) {
+        let _ = rt.block_on(http::get_json_following(url, &[]));
+    }
+    match name {
+        "profileShareHost.publishShare" => rt.block_on(share::publish_share(args.get(1))),
+        "profileShareHost.fetchShare" => rt.block_on(share::fetch_share(args.get(1))),
+        other => Err(format!("unknown fn {other}")),
+    }
+}
+
+/// libraryExport: `[dir, opts?, dialogAnswer]`, app data in `<dir>appdata`, documents in
+/// `<dir>docs`, temp in `<dir>	mp`. Answers { result, dialog, effects } like the Node stub.
+fn library_export_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::library_export as lx;
+    match name {
+        "libraryExport.isBridgeOrInjectedJar" => return Ok(json!(lx::is_bridge_or_injected_jar(&js::or_empty(args.first())))),
+        "libraryExport.shouldSkipExportEntry" => return Ok(json!(lx::should_skip_export_entry(&js::or_empty(args.first())))),
+        "libraryExport.exportLibraryZip" => {}
+        other => return Err(format!("unknown fn {other}")),
+    }
+    xclient_core::clock::set_test_now(Some(1_760_000_000_000.0));
+    let dir = js::or_empty(args.first());
+    let p = lx::Paths { app_data: js::path_join(&dir, "appdata"), documents: js::path_join(&dir, "docs"), temp_dir: js::path_join(&dir, "tmp") };
+    // JSON has no undefined: a missing opts is "$undefined".
+    let opts = args.get(1).filter(|v| v.as_str() != Some("$undefined"));
+    let answer = args.get(2).cloned().unwrap_or(Value::Null);
+    let mut dialog = Value::Null;
+    let mut effects = Vec::new();
+    let result = lx::export_library_zip(
+        &p,
+        opts,
+        |title, default_path| {
+            dialog = json!({ "title": title, "defaultPath": default_path });
+            if js::truthy(answer.get("canceled")) {
+                return None;
+            }
+            answer.get("filePath").filter(|v| js::truthy(Some(v))).map(js::to_string)
+        },
+        |e| match e {
+            lx::Effect::CopyPath(p) => effects.push(json!(["clipboard", p])),
+            lx::Effect::ShowInFolder(p) => effects.push(json!(["show", p])),
+        },
+    )?;
+    Ok(json!({ "result": result, "dialog": dialog, "effects": effects }))
 }
 
 fn cape_provider_call(name: &str, args: &[Value]) -> Result<Value, String> {
@@ -161,6 +217,12 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
     }
     if name.starts_with("discs.") {
         return discs_call(name, args);
+    }
+    if name.starts_with("profileShareHost.") {
+        return share_call(name, args);
+    }
+    if name.starts_with("libraryExport.") {
+        return library_export_call(name, args);
     }
     if name.starts_with("screenshots.") {
         use xclient_core::screenshots as shots;

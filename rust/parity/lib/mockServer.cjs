@@ -167,6 +167,15 @@ function startMockServer(modrinth = {}) {
         return res.end();
       }
       if (target === 'reset') return req.socket.destroy();
+      // 'raw:<name>': modrinth.__raw[name] = { status, headers, body } sent as given ($HOST filled in).
+      if (typeof target === 'string' && target.startsWith('raw:')) {
+        const r = modrinth.__raw?.[target.slice(4)];
+        if (!r) return json(404, '{}');
+        const fill = (s) => String(s).split('$HOST').join(`http://127.0.0.1:${server.address().port}`);
+        const out = Buffer.isBuffer(r.body) ? r.body : Buffer.from(fill(r.body ?? ''), 'utf8');
+        res.writeHead(r.status ?? 200, { ...Object.fromEntries(Object.entries(r.headers || {}).map(([k, v]) => [k, fill(v)])), 'Content-Length': out.length });
+        return res.end(out);
+      }
       return sendBlob(target);
     }
 

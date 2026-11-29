@@ -1,5 +1,8 @@
 /** Publish / fetch profile share payloads from the main process (no renderer CORS). */
 
+// The parity harness points fixed hosts at its fake server (no effect in the app).
+const via = (url) => (process.env.XCLIENT_HOST_PROXY ? url.replace(/^https:\/\//, `${process.env.XCLIENT_HOST_PROXY}/`) : url);
+
 const PASTE_ID = /^[A-Za-z0-9_-]{3,16}$/;
 
 function cleanPasteId(raw) {
@@ -14,7 +17,7 @@ function cleanPasteId(raw) {
 }
 
 async function postText(url, { headers, body }) {
-  const res = await fetch(url, {
+  const res = await fetch(via(url), {
     method: 'POST',
     headers,
     body,
@@ -60,7 +63,7 @@ async function publishPastesDev(body) {
 }
 
 async function fetchPasteRs(pasteId) {
-  const res = await fetch(`https://paste.rs/${pasteId}`, {
+  const res = await fetch(via(`https://paste.rs/${pasteId}`), {
     headers: { Accept: 'text/plain, application/json' },
   });
   if (!res.ok) throw new Error(`paste.rs ${res.status}`);
@@ -68,7 +71,7 @@ async function fetchPasteRs(pasteId) {
 }
 
 async function fetchPastesDev(pasteId) {
-  const res = await fetch(`https://api.pastes.dev/${pasteId}`, {
+  const res = await fetch(via(`https://api.pastes.dev/${pasteId}`), {
     headers: { Accept: 'text/plain, application/json', 'User-Agent': 'X-Client' },
   });
   if (!res.ok) throw new Error(`pastes.dev ${res.status}`);

@@ -66,6 +66,8 @@ function buildFixture(dir, fixture) {
       const zip = new AdmZip();
       fs.writeFileSync(file, zipBuffer(spec.zip));
     } else if (spec.dir) fs.mkdirSync(file, { recursive: true });
+    // Read-only (Windows' attribute; copied to the Rust side with the file).
+    if (spec.readonly) fs.chmodSync(file, 0o444);
   }
 }
 
