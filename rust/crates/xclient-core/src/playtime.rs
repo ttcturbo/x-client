@@ -104,7 +104,7 @@ impl Playtime {
             .parent()
             .map_or(Ok(()), fs::create_dir_all)
             .and_then(|_| fs::write(&tmp, &body))
-            .and_then(|_| fs::rename(&tmp, path));
+            .and_then(|_| js::node_rename(&tmp, path));
         atomic.is_ok() || fs::write(path, &body).is_ok()
     }
 

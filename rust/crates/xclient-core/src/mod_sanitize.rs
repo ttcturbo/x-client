@@ -575,7 +575,7 @@ fn try_rename(src: &str, dest: &str) -> bool {
         if Path::new(dest).exists() && src != dest {
             let _ = std::fs::remove_file(dest);
         }
-        if std::fs::rename(src, dest).is_ok() {
+        if js::node_rename(src, dest).is_ok() {
             return true;
         }
         std::thread::sleep(std::time::Duration::from_millis(120 * (attempt + 1)));

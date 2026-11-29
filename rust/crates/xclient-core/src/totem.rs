@@ -681,7 +681,7 @@ fn atomic_copy(src: &str, dest: &str) -> Res<()> {
     mkdir_p(&js::dirname(dest))?;
     let tmp = format!("{dest}.tmp");
     copy(src, &tmp)?;
-    std::fs::rename(&tmp, dest).map_err(|e| js::fs_error_message(&e, "rename", &tmp))
+    js::node_rename(&tmp, dest).map_err(|e| js::fs_error_message(&e, "rename", &tmp))
 }
 
 fn encode_active_sound(p: &Paths, src: &str, dest: &str) -> Value {

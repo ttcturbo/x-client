@@ -262,6 +262,11 @@ both sides were pointed at folders that didn't exist and agreed on "nothing ther
 coverage counts (no jar ever installed or disabled) showed it; `run.cjs` now refuses any
 `$DIR` not followed by a separator.
 
+A fresh seed (31337) found a real port difference late: Rust's \`fs::rename\` on Windows replaces
+an empty folder, Node's (MoveFileEx) never does. A mods folder holding \`x.jar\` and
+\`x.jar.DISABLED\` as folders made Rust "disable" what Node reports as locked. Every core rename
+now goes through \`js::node_rename\` (folders are never replaced, a folder never replaces a file).
+
 It happened again with javaRuntime: the fake manifests' download links still held a literal
 `$HOST` (the mock served those files as stored bytes), so every install failed with "Invalid
 URL" on both sides, and the two failures matched. The coverage tally (no install ever succeeding)
@@ -272,6 +277,10 @@ gave it away; the mock now fills in `$HOST` in every text file it serves.
 Leaves first, so each port can be checked on its own before anything builds on it.
 
 **Next:** discs (needs ffmpeg to be checked properly)
+
+**Checked with you there:** discordPresence. A test would register a protocol handler in the
+Windows registry (`discord-rpc`'s `register`) and talk to `discord-ipc-0`, which is the real
+Discord whenever it runs.
 
 **Windows helpers (checked live, not by fixtures):** psHost, winFocus, winInput, and
 performance's process side (game priority, launcher CPU pinning, minimizing the window). The Rust

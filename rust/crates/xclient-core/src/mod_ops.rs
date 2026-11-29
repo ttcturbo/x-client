@@ -103,7 +103,7 @@ pub fn try_rename(src: &Path, dest: &Path) -> bool {
     if dest.exists() {
         let _ = fs::remove_file(dest); // dest locked: the rename may still fail
     }
-    fs::rename(src, dest).is_ok()
+    js::node_rename(src, dest).is_ok()
 }
 
 fn apply_one(game_dir: &Path, op: &Value) -> bool {

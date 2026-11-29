@@ -408,7 +408,7 @@ fn ua() -> Vec<(String, String)> {
 async fn download_via(url: &str, dest: &str) -> Result<(), NetError> {
     let tmp = format!("{dest}.part");
     let r = http::download_file(url, Path::new(&tmp), &ua(), http::DOWNLOAD_IDLE).await;
-    let r = r.and_then(|_| std::fs::rename(&tmp, dest).map_err(|e| NetError::Transport(e.to_string())));
+    let r = r.and_then(|_| js::node_rename(&tmp, dest).map_err(|e| NetError::Transport(e.to_string())));
     if r.is_err() && !Path::new(&tmp).is_dir() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -507,7 +507,7 @@ async fn fetch_loader_jar(slug: &str, mc: &str, cache_dir: &str, accept: Option<
 }
 
 fn rename(from: &str, to: &str) -> Res<()> {
-    std::fs::rename(from, to).map_err(|e| js::fs_error_message(&e, "rename", from))
+    js::node_rename(from, to).map_err(|e| js::fs_error_message(&e, "rename", from))
 }
 
 fn copy(from: &str, to: &str) -> Res<()> {

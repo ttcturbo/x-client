@@ -567,6 +567,22 @@ pub fn locale_compare_base(a: &str, b: &str) -> std::cmp::Ordering {
         .compare(a, b)
 }
 
+/// `fs.renameSync(src, dest)` as Node does it on Windows (MoveFileEx with replace): a file
+/// replaces a file, but an existing folder is never replaced and a folder never replaces a
+/// file. Rust's `fs::rename` replaces an empty folder, which Node can't.
+pub fn node_rename(src: impl AsRef<std::path::Path>, dest: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+    let (src, dest) = (src.as_ref(), dest.as_ref());
+    if let Ok(d) = std::fs::symlink_metadata(dest) {
+        let src_is_dir = std::fs::symlink_metadata(src).is_ok_and(|m| m.is_dir());
+        // Renaming a path onto itself (or a different case of it) is fine.
+        let same = src.to_string_lossy().to_lowercase() == dest.to_string_lossy().to_lowercase();
+        if !same && (d.is_dir() || src_is_dir) {
+            return Err(std::io::Error::from_raw_os_error(5)); // EPERM, as libuv maps it
+        }
+    }
+    std::fs::rename(src, dest)
+}
+
 /// `parseInt(s, 10)`: leading whitespace, a sign, then the leading digits; NaN without digits.
 pub fn parse_int(s: &str) -> f64 {
     let t = s.trim_start_matches(is_js_whitespace);

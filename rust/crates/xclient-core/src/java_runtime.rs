@@ -416,7 +416,7 @@ pub async fn ensure_temurin25(app_data: &str, log: Log<'_>, progress: Progress<'
         }
         std::fs::write(js::path_join(&stage, ".xclient-release.json"), marker_json(release.as_ref())).map_err(|e| e.to_string())?;
         rm_rf(&dir);
-        std::fs::rename(&stage, &dir).map_err(|e| e.to_string())?;
+        js::node_rename(&stage, &dir).map_err(|e| e.to_string())?;
         let java_path = find_java_in_dir(&dir);
         log(format!("[X Client] Installed Java {shown} → {}", js::template(java_path.as_ref().map(|p| json!(p)).as_ref())));
         progress(json!({ "phase": "done", "label": "Java 25", "percent": 100, "javaPath": java_path, "message": format!("Java {shown} installed.") }));

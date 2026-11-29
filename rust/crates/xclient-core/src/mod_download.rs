@@ -509,7 +509,7 @@ pub fn place_files_in_mods_dir(mods_dir: &str, files: &[Value], revive: bool, lo
             if !revive {
                 continue;
             }
-            if std::fs::rename(&disabled, &dest).is_ok() {
+            if js::node_rename(&disabled, &dest).is_ok() {
                 placed += 1;
                 log(format!("[X Client] Re-enabled · {name}"));
             }
@@ -553,7 +553,7 @@ fn retire_older_copies(mods_dir: &str, file_name: &str, log: &mut dyn FnMut(Stri
             continue;
         }
         let from = js::path_join(mods_dir, &name);
-        if std::fs::rename(&from, format!("{from}.disabled")).is_ok() {
+        if js::node_rename(&from, format!("{from}.disabled")).is_ok() {
             retired += 1;
             log(format!("[X Client] Mod disabled · {name} · replaced by {file_name}"));
         } else {

@@ -45,7 +45,7 @@ fn write_vault(game_dir: &Path, options: Map<String, Value>) -> std::io::Result<
     let tmp = game_dir.join(format!("{VAULT_FILE}.tmp"));
     let body = json!({ "savedAt": clock::now_ms(), "options": Value::Object(options) });
     fs::write(&tmp, js::stringify(&body, 1))?;
-    fs::rename(&tmp, &file)
+    js::node_rename(&tmp, &file)
 }
 
 /// Merge the current options.txt into the vault. Call after the game closes.

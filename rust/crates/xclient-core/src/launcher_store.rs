@@ -35,6 +35,6 @@ pub fn save_launcher_state(app_data: &Path, state: &Value) -> std::io::Result<Va
     });
     let tmp = file.with_extension("json.tmp");
     fs::write(&tmp, js::stringify(&payload, 2))?;
-    fs::rename(&tmp, &file)?;
+    js::node_rename(&tmp, &file)?;
     Ok(payload)
 }

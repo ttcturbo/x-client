@@ -233,7 +233,7 @@ fn rewrite_pack_meta(zip_path: &Path) -> Result<bool, Box<dyn std::error::Error>
         let _ = fs::remove_file(&tmp);
         return Err(err);
     }
-    fs::rename(&tmp, on_disk_name(zip_path))?;
+    js::node_rename(&tmp, on_disk_name(zip_path))?;
     Ok(true)
 }
 

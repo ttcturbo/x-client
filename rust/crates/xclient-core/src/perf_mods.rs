@@ -169,7 +169,7 @@ fn enable_jar(mods_dir: &str, name: &str) -> String {
     if exists(&dest) {
         let _ = unlink(&src);
     } else {
-        let _ = std::fs::rename(&src, &dest);
+        let _ = js::node_rename(&src, &dest);
     }
     dest
 }
@@ -183,7 +183,7 @@ fn disable_jar(mods_dir: &str, name: &str) -> bool {
         return false;
     }
     let dest = format!("{src}.disabled");
-    if exists(&dest) { unlink(&src).is_ok() } else { std::fs::rename(&src, &dest).is_ok() }
+    if exists(&dest) { unlink(&src).is_ok() } else { js::node_rename(&src, &dest).is_ok() }
 }
 
 pub fn is_perf_family_jar(file_name: &str) -> bool {
