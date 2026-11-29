@@ -157,7 +157,7 @@ fn totem_call(name: &str, args: &[Value]) -> Result<Value, String> {
     let p = totem::Paths {
         app_data: js::path_join(&dir, "appdata"),
         electron_dir: js::path_join(&dir, "electron"),
-        bundled_ffmpeg: Some(js::path_join(&repo, r"node_modulesfmpeg-staticfmpeg.exe")),
+        bundled_ffmpeg: Some(js::path_join(&repo, r"node_modules\ffmpeg-static\ffmpeg.exe")),
     };
     let empty = json!({});
     let o = args.get(1).unwrap_or(&empty);

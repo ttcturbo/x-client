@@ -4,9 +4,9 @@
  * the generated X totem following the accent colour, clearing, pop sounds (built-in, saved
  * customs, legacy custom_pop.ogg, clip requests), and the launch step.
  *
- * This machine has no ffmpeg (ffmpeg-static's binary was never downloaded), so both sides take
- * the no-ffmpeg paths: built-in sounds are copied as-is, new sounds can't be converted. The
- * conversion itself is not covered here.
+ * Sounds go through the bundled ffmpeg (node_modules/ffmpeg-static) on both sides: built-in and
+ * saved sounds re-encoded, a 6 s WAV that needs a clip picked, clips at several starts. Without
+ * ffmpeg both sides take the copy-as-is / "Could not convert" paths instead.
  */
 const fs = require('fs');
 const path = require('path');
@@ -29,6 +29,28 @@ const img = (w, h, f) => {
   }
   return writePngRgba(w, h, rgba);
 };
+/** 6 s of a 440 Hz tone, 22.05 kHz mono 16-bit PCM: long enough to need a clip picked. */
+function wav() {
+  const rate = 22050;
+  const n = rate * 6;
+  const data = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 12000), i * 2);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0);
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write('WAVEfmt ', 8);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * 2, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36);
+  h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+const WAV = wav();
 const SKIN = img(64, 64, 1);
 const ITEM = img(16, 16, 2);
 const STRIP = img(16, 64, 3);
@@ -92,17 +114,19 @@ function fixture(rng) {
     fx['picked/broken.png'] = 'not really a png';
     fx['picked/song.mp3'] = 'ID3 fake mp3';
     fx['picked/clip.ogg'] = { bytes: b64(OOF) };
+    fx['picked/long.wav'] = { bytes: b64(WAV) };
   }
   return fx;
 }
 
 const { summarize } = require('../lib/pngTools.cjs');
+const { oggDataUrls } = require('../lib/ogg.cjs');
 
 function normalize(v) {
   // PNG previews: the two encoders compress differently, so compare decoded pixels.
   let text = JSON.stringify(v).replace(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g, (all, data) => `png:${JSON.stringify(summarize(data)).replace(/"/g, "'")}`)
     .replace(/connect ECONNREFUSED [\d.:]+|error sending request for url \([^)]*\)|\baborted\b|socket hang up|fetch failed|Failed to parse URL from [^"]*/g, 'FETCH_ERROR');
-  return JSON.parse(text);
+  return JSON.parse(oggDataUrls(text));
 }
 
 const fresh = (dir) => loadAt('totem.cjs', path.join(dir, 'electron'));
@@ -143,6 +167,11 @@ module.exports = {
       'appdata/.xclient/totem/customs/c_other.ogg': { bytes: b64(OOF) },
     };
     const out = [{ fn: 'clearSound', args: ['$DIR', { forget: true }], fixture: forgetFx }];
+    // The real 6 s WAV through each ffmpeg path every run, so a seed can't skip conversion.
+    const wavFx = { ...fixture(rng), 'picked/long.wav': { bytes: b64(WAV) } };
+    for (const fn of ['probeSound', 'previewClip', 'loadAudioFile']) {
+      for (const clipStart of [0, 4, undefined]) out.push({ fn, args: ['$DIR', { filePath: '$DIR\\picked\\long.wav', clipStart }], fixture: wavFx });
+    }
     for (let i = 0; i < Math.max(200, Math.floor(count / 6)); i++) {
       const k = rng.int(24);
       const fx = fixture(rng);
@@ -163,11 +192,11 @@ module.exports = {
         else if (b === 1) o.builtin = rng.pick(['vanilla', '']);
         else if (b === 2) o.builtin = 'custom';
         else if (b === 3) o.builtin = rng.pick(['c_abc', 'c_legacy', 'c_gone']);
-        if (rng.chance(0.5)) o.filePath = rng.pick([picked('song.mp3'), picked('clip.ogg'), picked('notes.txt'), picked('gone.mp3')]);
-        if (rng.chance(0.4)) o.clipStart = rng.pick([0, 2.5, '', null, 'x']);
+        if (rng.chance(0.5)) o.filePath = rng.pick([picked('song.mp3'), picked('clip.ogg'), picked('long.wav'), picked('long.wav'), picked('notes.txt'), picked('gone.mp3')]);
+        if (rng.chance(0.5)) o.clipStart = rng.pick([0, 2.5, 5.5, '', null, 'x']);
         if (rng.chance(0.3)) o.title = 'My pop';
         out.push({ fn: 'applySound', args: ['$DIR', o], fixture: fx });
-      } else if (k < 19) out.push({ fn: rng.pick(['probeSound', 'previewClip', 'loadAudioFile']), args: ['$DIR', { filePath: rng.pick([picked('song.mp3'), picked('clip.ogg'), picked('gone.mp3'), '']), clipStart: rng.pick([0, 1, undefined]) }], fixture: fx });
+      } else if (k < 19) out.push({ fn: rng.pick(['probeSound', 'previewClip', 'loadAudioFile']), args: ['$DIR', { filePath: rng.pick([picked('song.mp3'), picked('clip.ogg'), picked('long.wav'), picked('gone.mp3'), '']), clipStart: rng.pick([0, 1, 4, undefined]) }], fixture: fx });
       else if (k < 21) out.push({ fn: 'clearSound', args: ['$DIR', rng.pick([{}, { forget: true }])], fixture: fx });
       else out.push({ fn: 'ensureTotemPack', args: ['$DIR', rng.pick(['$DIR\\game', ''])], fixture: fx });
     }
