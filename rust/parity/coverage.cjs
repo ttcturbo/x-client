@@ -93,6 +93,22 @@ run('gameFont', (fn, r, b, args) => {
     if (/\r/.test(t)) b('gameFont: options.txt with CR line ends');
   }
 });
+run('performance', (fn, r, b, args) => {
+  const save = (x) => {
+    if (x.applied?.parkedMods?.length) b('performance: save parked mods');
+    if (x.applied?.camera?.ok) b('performance: save applied video options');
+    if (x.applied?.modsToggledOff) b('performance: save mods toggled off');
+    if (x.pinLauncher === false) b('performance: save pinLauncher kept (until reload)');
+  };
+  if (fn === 'saveSettings') save(r);
+  if (fn === 'script') r.slice(1).forEach(save);
+  if (fn === 'loadSettings') b(`performance: load enabled=${r.enabled} video=${r.applyVideoSettings} high=${r.highPriority}`);
+  if (fn === 'applySodiumStutterFixes') b(`performance: sodium ${JSON.stringify(r)}`);
+  if (fn === 'applyCameraStutterFixes') b(`performance: camera optionsChanged=${r.optionsChanged} sodium=${JSON.stringify(r.sodium)}`);
+  if (fn === 'applyVideoOptions') b(`performance: video ${JSON.stringify(r)}`);
+  if (fn === 'mergeJvmArgs') b(`performance: merge ${r.length > 20 ? 'with G1 tuning' : r.length > args[0]?.length ? 'diagnostics only' : 'unchanged'}`);
+  if (/boosted/.test(fn)) b(`performance: ${fn} ${String(r) === String(args[0]) ? 'kept' : 'changed'}`);
+});
 /**
  * Modules that talk to the mock server: tally the Node results run.cjs saved with
  * PARITY_DUMP=<dir> (node rust/parity/run.cjs perfMods with that variable set, then this).

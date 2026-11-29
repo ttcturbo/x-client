@@ -21,6 +21,7 @@ pub mod modrinth_jar;
 pub mod nbt;
 pub mod options_vault;
 pub mod perf_mods;
+pub mod performance;
 pub mod playtime;
 pub mod png;
 pub mod privacy;

@@ -56,6 +56,7 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | modpacks | ✅ done | 5 seeds: .mrpack, CurseForge, Prism/MultiMC and plain zips against a fake Modrinth / CurseForge API / CDN (mirrors, SHA-1 fallback, dropped connections, unsafe paths, nested manifests, other loaders) |
 | servers (+ NBT reader) | ✅ done | 5 seeds: servers.dat in big/little endian, gzipped, truncated and patched, odd field types (longs, numbers, lists), vanilla fallback, adding servers; status pings against fake Minecraft servers (good, split packets, wrong id, bad JSON, cut short, refused, bad ports) with the handshake echoed back |
 | javaRuntime | ✅ done | 5 seeds: required Java per version, finding Java in runtime folders and Program Files JDKs (numeric name order), Mojang runtime installs from a fake manifest (bad checksum, missing link, no javaw, redirects, dropped connection, files already there), Temurin 25 updates (fresh/stale/broken markers, lookup failures, bad checksum, archives without Java), progress events |
+| performance (files and arguments) | ✅ done | 5 seeds: FPS Boost settings (load, save scripts, parking mods / applying video options when toggled), JVM argument merging, heap sizing, game environment, options.txt and Sodium tweaks over odd files (CRLF, lone CR, repeated keys, BOM, JSON of every shape, already-tuned files) |
 | GPUI shell | 🟡 proof of concept | Window opens and draws; button calls the core over the network runtime (`--smoke`) |
 
 ### Bugs the harness found in the shipping Electron app (fixed in Node too)
@@ -83,6 +84,10 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
    in the Play tab's background icon refresh. They now answer null.
 9. **A dropped connection hung the Java download forever** (same shape as the modpack bug:
    the response was piped with no handling for a cut connection). It now fails with "aborted".
+
+Found, not fixed yet: FPS Boost's `pinLauncher` setting is saved but never read back
+(`loadSettings` rebuilds the settings without it), so turning it off would only last until the
+next load. The UI has no toggle for it today; the port keeps the behaviour.
 
 Found, not fixed yet: the Puffy Pixel bitmap font's glyph rows aren't all 16 wide (rows 4 and
 7 have 17, row 12 has 14, row 15 has 5). Minecraft wants equal rows, so it may not load in-game.
@@ -141,10 +146,11 @@ gave it away; the mock now fills in `$HOST` in every text file it serves.
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next:** discs, performance, stallWatch, shaders, skindex, skinmcCapes,
+**Next:** discs, stallWatch, shaders, skindex, skinmcCapes,
 cosmetics, totem
 
-**Windows helpers (checked live, not by fixtures):** psHost, winFocus, winInput. The Rust
+**Windows helpers (checked live, not by fixtures):** psHost, winFocus, winInput, and
+performance's process side (game priority, launcher CPU pinning, minimizing the window). The Rust
 port calls Win32 directly instead of running a PowerShell host; checked by asking both for
 the foreground window, process tree and window bounds on the same machine.
 
