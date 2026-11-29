@@ -12,7 +12,28 @@ use xclient_core::video_bridge::{Bridge, Event};
 use xclient_core::{http, js};
 
 pub fn handles(name: &str) -> bool {
-    name.starts_with("videoModBridge.")
+    name.starts_with("videoModBridge.") || name.starts_with("capeProviderInject.")
+}
+
+fn cape_provider_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::cape_provider as cp;
+    let s = |i: usize| js::or_empty(args.get(i));
+    Ok(match name {
+        "capeProviderInject.reset" => {
+            http::reset_net_state();
+            Value::Null
+        }
+        "capeProviderInject.writeConfig" => json!(cp::write_cape_provider_config(&s(0)).map_err(|_| "threw".to_string())?),
+        "capeProviderInject.ensure" => {
+            let mut logs = Vec::new();
+            match http::runtime().block_on(cp::ensure_cape_provider(&s(0), &s(1), args.get(2), &mut |l| logs.push(l))) {
+                Ok(v) => json!({ "result": v, "logs": logs }),
+                Err(cp::CapeError::Cancelled) => json!({ "error": "cancelled", "logs": logs }),
+                Err(cp::CapeError::Fs(_)) => json!({ "error": "threw", "logs": logs }),
+            }
+        }
+        other => return Err(format!("unknown fn {other}")),
+    })
 }
 
 fn bitmap(w: i64, h: i64, seed: i64) -> Vec<u8> {
@@ -93,6 +114,9 @@ fn unb64(text: &str) -> Vec<u8> {
 }
 
 pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
+    if name.starts_with("capeProviderInject.") {
+        return cape_provider_call(name, args);
+    }
     if name != "videoModBridge.script" {
         return Err(format!("unknown fn {name}"));
     }

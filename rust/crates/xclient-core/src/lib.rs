@@ -3,6 +3,7 @@
 
 pub mod appearance;
 pub mod cape_gallery;
+pub mod cape_provider;
 pub mod clock;
 pub mod cosmetics;
 pub mod elytra_bake;
