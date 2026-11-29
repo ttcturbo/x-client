@@ -28,6 +28,7 @@ pub mod playtime;
 pub mod png;
 pub mod privacy;
 pub mod resource_packs;
+pub mod screenshots;
 pub mod servers;
 pub mod shaders;
 pub mod skindex;

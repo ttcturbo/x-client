@@ -12,7 +12,7 @@ use xclient_core::video_bridge::{Bridge, Event};
 use xclient_core::{http, js};
 
 pub fn handles(name: &str) -> bool {
-    name.starts_with("videoModBridge.") || name.starts_with("capeProviderInject.")
+    name.starts_with("videoModBridge.") || name.starts_with("capeProviderInject.") || name.starts_with("screenshots.")
 }
 
 fn cape_provider_call(name: &str, args: &[Value]) -> Result<Value, String> {
@@ -116,6 +116,19 @@ fn unb64(text: &str) -> Vec<u8> {
 pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
     if name.starts_with("capeProviderInject.") {
         return cape_provider_call(name, args);
+    }
+    if name.starts_with("screenshots.") {
+        use xclient_core::screenshots as shots;
+        let dir = js::or_empty(args.first());
+        return match name {
+            "screenshots.list" => shots::list_screenshots(&dir).map_err(|_| "threw".to_string()),
+            "screenshots.resolve" => {
+                // Node compares String(name)'s basename with the raw value: non-strings never match.
+                let name = args.get(1).and_then(Value::as_str).unwrap_or("");
+                Ok(json!(shots::resolve_shot(&dir, name).map_err(|_| "threw".to_string())?))
+            }
+            other => Err(format!("unknown fn {other}")),
+        };
     }
     if name != "videoModBridge.script" {
         return Err(format!("unknown fn {name}"));

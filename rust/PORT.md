@@ -64,6 +64,7 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | totem | 🟡 done except sound conversion | 5 seeds: Totems page state, textures from PNGs / skins / resource packs (zip, folder, .zip.disabled, animated strips) / URLs, the X totem following the accent, clearing, pop sounds (built-in, saved, legacy custom_pop.ogg, clip requests, removing one), the launch step. ffmpeg conversion isn't covered: this machine has no ffmpeg (see below) |
 | videoModBridge | ✅ done | 5 seeds of scripted fake-mod sessions over a real socket: handshake (right/wrong token), JSON / raw / oversized packets, a new game replacing the old connection, messages and frames (full, dirty rects, clamped and out-of-range) with the server's events. Frame skipping when the mod is 8 MB behind isn't covered |
 | capeProviderInject | ✅ done | 5 seeds: Cape Provider's config.json over existing configs of every shape, installing Cape Provider + Fabric API against a fake Modrinth (existing/disabled jars, 1.21.x fallbacks, missing builds) |
+| screenshots (list) | ✅ done | 5 seeds: the gallery list (Minecraft-named shots dated in local time incl. a DST gap and overlap in Pacific time, rolled-over fields, other images by mtime) and resolving a picked name. Serving, opening and watching are app work |
 | GPUI shell | 🟡 proof of concept | Window opens and draws; button calls the core over the network runtime (`--smoke`) |
 
 ### Bugs the harness found in the shipping Electron app (fixed in Node too)
@@ -286,7 +287,7 @@ the foreground window, process tree and window bounds on the same machine.
 - modMenu: `uiohook-napi` → global keyboard hook (windows crate)
 - discs/totem: `ffmpeg-static` → keep shipping ffmpeg.exe and call it
 
-**Last:** launchGame, gameCommands, screenshots, recording, videoOverlay, modMenu, capeSync,
+**Last:** launchGame, gameCommands, recording, videoOverlay, modMenu, capeSync,
 capeReview, skins, appUpdate, then main.cjs → the GPUI app and the React
 views rebuilt as GPUI views, one screen at a time.
 
