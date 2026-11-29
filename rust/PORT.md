@@ -52,6 +52,8 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | perfMods | ✅ done | 5 seeds: FPS Boost on/off over random mods folders (wrong-version, disabled, blocked, managed and modpack copies of each family) against a fake Modrinth with good, failing and dead builds and the offline cache |
 | modMigrate | ✅ done | 5 seeds: SHA-1 lookups (current/update/missing/unknown, loader and resource-pack splits, failed and dropped lookups; POST bodies identical), downloads with checksum checks, old-jar removal unless kept |
 | modDownload | ✅ done | 5 seeds: version picks, dependency trees (by version id, cycles, past the depth limit, missing), failed/dead downloads, placing without resurrecting disabled/blocked jars, retiring older copies, finding mods by Fabric id |
+| gameFont | ✅ done | 5 seeds: every font over random options.txt files (CRLF, BOM, `$` in pack names, broken lines), saved choices of every shape, installed/missing Windows fonts, broken pack folders |
+| modpacks | ✅ done | 5 seeds: .mrpack, CurseForge, Prism/MultiMC and plain zips against a fake Modrinth / CurseForge API / CDN (mirrors, SHA-1 fallback, dropped connections, unsafe paths, nested manifests, other loaders) |
 | GPUI shell | 🟡 proof of concept | Window opens and draws; button calls the core over the network runtime (`--smoke`) |
 
 ### Bugs the harness found in the shipping Electron app (fixed in Node too)
@@ -67,6 +69,15 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
    generic errors instead of `ETIMEDOUT`. Each request now settles once, with the right reason.
 4. **The incompatible-mods screen could show half an emoji** where the log excerpt is cut at
    2200 characters. The cut now keeps whole characters.
+5. **gameFont had the same `$` replacement bug** on the `incompatibleResourcePacks` line.
+6. **A dropped connection hung a modpack install forever** and left half a jar at the final
+   path, which the next install skipped as already downloaded. Modpack downloads now go to
+   `.part`, fail on a dropped connection, and are renamed when complete.
+7. **A CurseForge file name could write outside the game folder.** The name comes from a
+   third-party API (`..\..\x.bat` was joined as-is); only its last part is used now.
+
+Found, not fixed yet: the Puffy Pixel bitmap font's glyph rows aren't all 16 wide (rows 4 and
+7 have 17, row 12 has 14, row 15 has 5). Minecraft wants equal rows, so it may not load in-game.
 
 ### Known, deliberate differences
 
@@ -78,6 +89,11 @@ odd things there (writes into `Object.prototype`); the Rust port starts a fresh 
   decoded pixels, not bytes. Images over 2^26 pixels are refused instead of allocated.
 - `accentCssSnippet` (a JS string for Electron's renderer) becomes `accent_palette` (the values).
 - capeGallery: gallery titles must be strings (Node throws otherwise, only sometimes).
+- gameFont: the bundled pixel font's bitmap is used as shipped. Node re-bakes it with a canvas
+  when the .ttf is newer (a build step); the Rust side doesn't, so cases always ship it baked.
+- modpacks: downloads run six at a time on both sides, so requests and per-file log lines are
+  compared as sorted lists. Two pack entries that write one file race on both sides, so cases
+  don't list a file twice.
 - totemTexture's dev-only `makePreviewTransparent` (rewrites assets in the repo) isn't ported.
 - Transport errors are worded by each HTTP stack ("socket hang up", "connect ECONNREFUSED …" vs
   reqwest's text), so only the fact that one happened is compared. Status, offline, checksum and
@@ -106,7 +122,7 @@ coverage counts (no jar ever installed or disabled) showed it; `run.cjs` now ref
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next:** gameFont, discs, modpacks, servers (NBT:
+**Next:** discs, servers (NBT:
 `prismarine-nbt`), javaRuntime, performance, stallWatch, shaders, skindex, skinmcCapes,
 cosmetics, totem
 

@@ -12,6 +12,9 @@ const https = require('https');
 const http = require('http');
 const AdmZip = require('adm-zip');
 
+// The parity harness sends these fixed hosts to a local fake server (unset: the real ones).
+const via = (url) => (process.env.XCLIENT_HOST_PROXY ? url.replace(/^https:\/\//, `${process.env.XCLIENT_HOST_PROXY}/`) : url);
+
 function safeJoin(root, relative) {
   const normalized = String(relative || '')
     .replace(/\\/g, '/')
@@ -67,11 +70,28 @@ function extractZipEntries(zip, destRoot, prefix, stripPrefix) {
   return count;
 }
 
+/**
+ * Download to `<dest>.part` and rename when complete. A connection dropped mid-file used to
+ * leave the install waiting forever with half a jar at `dest`, which the next install then
+ * skipped as already downloaded.
+ */
 function downloadFile(url, dest) {
   return new Promise((resolve, reject) => {
+    const part = `${dest}.part`;
+    let settled = false;
+    let out = null;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      const cleanup = () => fs.rm(part, { force: true }, () => reject(err));
+      if (out && !out.closed) {
+        out.once('close', cleanup);
+        out.destroy();
+      } else cleanup();
+    };
     const dig = (current, redirects = 0) => {
       if (redirects > 8) {
-        reject(new Error(`Too many redirects for ${url}`));
+        fail(new Error(`Too many redirects for ${url}`));
         return;
       }
       const lib = current.startsWith('https') ? https : http;
@@ -97,17 +117,35 @@ function downloadFile(url, dest) {
           }
           if (!res.statusCode || res.statusCode >= 400) {
             res.resume();
-            reject(new Error(`Download failed (${res.statusCode}) ${current}`));
+            fail(new Error(`Download failed (${res.statusCode}) ${current}`));
             return;
           }
           ensureParent(dest);
-          const out = fs.createWriteStream(dest);
+          out = fs.createWriteStream(part);
+          res.on('error', fail);
+          res.on('aborted', () => fail(new Error('aborted')));
           res.pipe(out);
-          out.on('finish', () => out.close(() => resolve(dest)));
-          out.on('error', reject);
+          out.on('finish', () =>
+            out.close(() => {
+              if (settled) return;
+              if (!res.complete) {
+                fail(new Error('aborted'));
+                return;
+              }
+              try {
+                fs.renameSync(part, dest);
+              } catch (err) {
+                fail(err);
+                return;
+              }
+              settled = true;
+              resolve(dest);
+            }),
+          );
+          out.on('error', fail);
         },
       );
-      req.on('error', reject);
+      req.on('error', fail);
       req.setTimeout(120000, () => {
         req.destroy(new Error(`Download timed out: ${current}`));
       });
@@ -152,7 +190,7 @@ async function runPool(items, limit, worker) {
 async function modrinthUrlForSha1(sha1) {
   if (!/^[0-9a-f]{40}$/i.test(String(sha1 || ''))) return null;
   try {
-    const v = await fetchJson(`https://api.modrinth.com/v2/version_file/${sha1}?algorithm=sha1`);
+    const v = await fetchJson(via(`https://api.modrinth.com/v2/version_file/${sha1}?algorithm=sha1`));
     const file = (v?.files || []).find((f) => f?.hashes?.sha1 === sha1.toLowerCase()) || v?.files?.[0];
     return file?.url || null;
   } catch {
@@ -311,14 +349,14 @@ function fetchJson(url) {
 
 async function resolveCurseFile(projectId, fileId) {
   const meta = await fetchJson(
-    `https://api.curse.tools/v1/cf/mods/${projectId}/files/${fileId}`,
+    via(`https://api.curse.tools/v1/cf/mods/${projectId}/files/${fileId}`),
   );
   const data = meta?.data || meta;
   const fileName = data?.fileName || `cf-${projectId}-${fileId}.jar`;
   const sha1 = (data?.hashes || []).find((h) => h?.algo === 1)?.value || null;
   const urls = [];
   if (data?.downloadUrl) urls.push(data.downloadUrl);
-  urls.push(`https://www.curseforge.com/api/v1/mods/${projectId}/files/${fileId}/download`);
+  urls.push(via(`https://www.curseforge.com/api/v1/mods/${projectId}/files/${fileId}/download`));
 
   const idNum = Number(fileId);
   if (Number.isFinite(idNum) && data?.fileName) {
@@ -326,11 +364,11 @@ async function resolveCurseFile(projectId, fileId) {
     const b = idNum % 1000;
     const bPad = String(b).padStart(3, '0');
     const encoded = encodeURIComponent(data.fileName);
-    urls.push(`https://edge.forgecdn.net/files/${a}/${b}/${encoded}`);
-    urls.push(`https://edge.forgecdn.net/files/${a}/${bPad}/${encoded}`);
-    urls.push(`https://mediafilez.forgecdn.net/files/${a}/${b}/${encoded}`);
-    urls.push(`https://mediafilez.forgecdn.net/files/${a}/${bPad}/${encoded}`);
-    urls.push(`https://media.forgecdn.net/files/${a}/${bPad}/${encoded}`);
+    urls.push(via(`https://edge.forgecdn.net/files/${a}/${b}/${encoded}`));
+    urls.push(via(`https://edge.forgecdn.net/files/${a}/${bPad}/${encoded}`));
+    urls.push(via(`https://mediafilez.forgecdn.net/files/${a}/${b}/${encoded}`));
+    urls.push(via(`https://mediafilez.forgecdn.net/files/${a}/${bPad}/${encoded}`));
+    urls.push(via(`https://media.forgecdn.net/files/${a}/${bPad}/${encoded}`));
   }
 
   return { fileName, urls, sha1 };
@@ -366,7 +404,9 @@ async function installCurseManifest(zip, gameDir, onLog, manifestEntryName) {
 
     try {
       const { fileName, urls, sha1 } = await resolveCurseFile(projectId, fileId);
-      const dest = path.join(gameDir, curseFileFolder(fileName), fileName);
+      // The name comes from a third-party API: keep only its last part, so a name like
+      // "..\..\x.bat" cannot write outside the game folder.
+      const dest = path.join(gameDir, curseFileFolder(fileName), path.basename(String(fileName)));
       if (fs.existsSync(dest) && fs.statSync(dest).size > 0) {
         skipped += 1;
         return;

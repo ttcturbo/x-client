@@ -24,7 +24,7 @@ pub fn pack_entry_name(file_name: &str) -> String {
 
 /// First `key:...` line: byte range of the whole line (without its terminator) and the value.
 /// Same as the JS regex `^key:(.*)$` with the `m` flag.
-fn find_line<'a>(text: &'a str, key: &str) -> Option<(usize, usize, &'a str)> {
+pub(crate) fn find_line<'a>(text: &'a str, key: &str) -> Option<(usize, usize, &'a str)> {
     let prefix = format!("{key}:");
     let mut line_start = 0;
     loop {

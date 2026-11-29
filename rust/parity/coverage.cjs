@@ -83,6 +83,16 @@ run('hudBridgeInject', (_, r, b) => {
     for (const l of x?.logs || []) b(`hud: log ${l.replace(/·.*|Minecraft .*|: .*/, '').slice(0, 60)}`);
   }
 });
+run('gameFont', (fn, r, b, args) => {
+  if (fn === 'state') return b(`gameFont: state id=${r.id}`);
+  b(`gameFont: apply ${args[1]} → ${r.ok ? `ok ${r.id}` : 'not installed'}`);
+  const opts = path.join(args[0], 'appdata', '.xclient', 'options.txt');
+  if (r.ok && fs.existsSync(opts) && fs.statSync(opts).isFile()) {
+    const t = fs.readFileSync(opts, 'utf8');
+    if (/^incompatibleResourcePacks:.*\$&/m.test(t)) b('gameFont: kept a $& pack name');
+    if (/\r/.test(t)) b('gameFont: options.txt with CR line ends');
+  }
+});
 /**
  * Modules that talk to the mock server: tally the Node results run.cjs saved with
  * PARITY_DUMP=<dir> (node rust/parity/run.cjs perfMods with that variable set, then this).
@@ -129,5 +139,16 @@ fromDump('modDownload', (fn, r, b) => {
   }
   if (typeof x === 'number' && x > 0) b('modDownload: placed jars');
   for (const l of r.logs) b(`modDownload: log ${l.replace(/ · .*| [A-Z0-9]+:.*|\(.*\)|\S+$/, '').slice(0, 60)}`);
+});
+fromDump('modpacks', (fn, r, b) => {
+  if (fn !== 'installModpack' || !r) return;
+  if (r.error) return b(`modpacks: threw ${r.error.slice(0, 40)}`);
+  const x = r.result;
+  b(`modpacks: ${x.kind}${x.loader ? ` ${x.loader}` : ''}${x.warning ? ' (warning)' : ''}`);
+  if (x.downloaded) b(`modpacks: ${x.kind} downloaded files`);
+  if (x.failed) b(`modpacks: ${x.kind} failed downloads`);
+  if (x.skipped) b(`modpacks: ${x.kind} skipped files`);
+  if (x.overrides) b(`modpacks: ${x.kind} overrides`);
+  for (const l of r.logs) b(`modpacks: log ${l.replace(/ · .*|: .*| \d.*|CurseForge file .*/, '').slice(0, 50)}`);
 });
 console.log(Object.entries(tally).sort().map(([k, v]) => `${String(v).padStart(5)}  ${k}`).join('\n'));

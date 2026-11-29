@@ -88,6 +88,7 @@ async function checkModuleInner(spec, exe) {
   const server = spec.mock ? await startMockServer(spec.mock) : null;
   const host = server?.base || '';
   if (server) process.env.XCLIENT_MODRINTH_API = host;
+  if (server) process.env.XCLIENT_HOST_PROXY = host;
   // Fresh Node modules per case file, like the fresh Rust process: otherwise a module loaded by
   // an earlier file keeps that file's state and API host (a closed mock server).
   const electronDir = path.join(ROOT, 'electron') + path.sep;
@@ -110,7 +111,8 @@ async function checkModuleInner(spec, exe) {
     const rustDir = path.join(tmp, String(i), 'rust');
     if (c.fixture) {
       // Build once and copy: zips carry timestamps, so two builds would differ byte-for-byte.
-      buildFixture(nodeDir, c.fixture);
+      // `$HOST` may appear inside fixture files too (download links in a pack's index).
+      buildFixture(nodeDir, host ? JSON.parse(JSON.stringify(c.fixture).split('$HOST').join(host)) : c.fixture);
       fs.cpSync(nodeDir, rustDir, { recursive: true, preserveTimestamps: true });
     }
     nodeResults.push(await runNode(mod, spec, { ...c, args: subst(c.args, nodeDir, host) }));
@@ -146,6 +148,11 @@ async function checkModuleInner(spec, exe) {
     if (a !== b || fsA !== fsB) failures.push({ i, c, node: a, rust: b, fsNode: fsA, fsRust: fsB });
   });
 
+  // Modules that download several files at once send the same requests in varying order.
+  if (spec.unorderedRequests) {
+    nodeLog.sort();
+    rustLog.sort();
+  }
   const logDiff = [];
   for (let i = 0; i < Math.max(nodeLog.length, rustLog.length); i++) {
     if (nodeLog[i] !== rustLog[i]) logDiff.push({ i, node: nodeLog[i], rust: rustLog[i] });

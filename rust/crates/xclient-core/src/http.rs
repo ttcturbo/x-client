@@ -224,6 +224,75 @@ pub async fn fetch_json(
     }
 }
 
+/// GET following up to 8 redirects (`Location` resolved against the current URL), as a
+/// hand-rolled Node `http.get` loop does. `Err` is the message the Node code would reject with.
+async fn get_following(url: &str, headers: &[(String, String)]) -> Result<(reqwest::Response, String), String> {
+    let mut current = url.to_string();
+    for _ in 0..=8 {
+        let mut req = CLIENT.get(&current);
+        for (k, v) in headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        let res = req.send().await.map_err(|e| e.to_string())?;
+        let status = res.status().as_u16();
+        let location = res.headers().get(reqwest::header::LOCATION).and_then(|v| v.to_str().ok()).map(str::to_string);
+        match location {
+            Some(loc) if (300..400).contains(&status) => {
+                let base = reqwest::Url::parse(&current).map_err(|e| e.to_string())?;
+                current = base.join(&loc).map_err(|e| e.to_string())?.to_string();
+            }
+            _ => return Ok((res, current)),
+        }
+    }
+    Err(format!("Too many redirects for {url}"))
+}
+
+/// GET JSON following redirects; `Request failed (<status>) <url>` for an error status.
+pub async fn get_json_following(url: &str, headers: &[(String, String)]) -> Result<Value, String> {
+    let (res, _) = get_following(url, headers).await?;
+    let status = res.status().as_u16();
+    let body = res.bytes().await.map_err(|e| e.to_string())?;
+    if status >= 400 {
+        return Err(format!("Request failed ({status}) {url}"));
+    }
+    serde_json::from_str(&String::from_utf8_lossy(&body)).map_err(|e| format!("JSON: {e}"))
+}
+
+/// Download following redirects into `<dest>.part`, renamed when complete. Gives up after
+/// `idle` without data (`Download timed out: <url>`); `Download failed (<status>) <url>` for an
+/// error status. Doesn't touch the Modrinth offline counter.
+pub async fn download_following(url: &str, dest: &Path, headers: &[(String, String)], idle: Duration) -> Result<(), String> {
+    let part = part_path(dest);
+    let result = async {
+        let (mut res, current) = get_following(url, headers).await?;
+        let status = res.status().as_u16();
+        if status >= 400 {
+            return Err(format!("Download failed ({status}) {current}"));
+        }
+        if let Some(dir) = dest.parent() {
+            tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
+        }
+        let mut out = tokio::fs::File::create(&part).await.map_err(|e| e.to_string())?;
+        loop {
+            let chunk = match tokio::time::timeout(idle, res.chunk()).await {
+                Err(_) => return Err(format!("Download timed out: {current}")),
+                Ok(Err(_)) => return Err("aborted".to_string()),
+                Ok(Ok(c)) => c,
+            };
+            let Some(chunk) = chunk else { break };
+            out.write_all(&chunk).await.map_err(|e| e.to_string())?;
+        }
+        out.flush().await.map_err(|e| e.to_string())?;
+        drop(out);
+        tokio::fs::rename(&part, dest).await.map_err(|e| e.to_string())
+    }
+    .await;
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&part).await;
+    }
+    result
+}
+
 /// Download to `dest`, following up to 8 redirects. Gives up after `idle` with no data.
 pub async fn download_file(url: &str, dest: &Path, headers: &[(String, String)], idle: Duration) -> Result<PathBuf, NetError> {
     reject_if_blocked()?;

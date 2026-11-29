@@ -3,13 +3,13 @@
 
 use serde_json::{Value, json};
 use xclient_core::mod_download::{self as md, DlError, Target};
-use xclient_core::{clock, http, js, mod_migrate, perf_mods};
+use xclient_core::{clock, game_font, http, js, mod_migrate, modpacks, perf_mods};
 
 /// Fixed clock for files that carry `updatedAt` (the Node side freezes Date.now the same way).
 const NOW: f64 = 1_760_000_000_000.0;
 
 pub fn handles(name: &str) -> bool {
-    name.starts_with("perfMods.") || name.starts_with("modMigrate.") || name.starts_with("modDownload.")
+    name.starts_with("perfMods.") || name.starts_with("modMigrate.") || name.starts_with("modDownload.") || name.starts_with("gameFont.") || name.starts_with("modpacks.")
 }
 
 fn mod_migrate(name: &str, args: &[Value]) -> Result<Value, String> {
@@ -57,6 +57,12 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
         return mod_download(name, args);
     }
     clock::set_test_now(Some(NOW));
+    if name.starts_with("gameFont.") {
+        return game_font_call(name, args);
+    }
+    if name.starts_with("modpacks.") {
+        return modpacks_call(name, args);
+    }
     let rt = http::runtime();
     let opts = args.get(2).cloned().unwrap_or(json!({}));
     let mut logs = Vec::new();
@@ -144,6 +150,47 @@ fn mod_download(name: &str, args: &[Value]) -> Result<Value, String> {
             let dir = js::or_empty(o.get("modsDir"));
             let r = rt.block_on(md::install_missing_mods_by_ids(&s(args, 0), &list("fixes"), &t, Some(dir.as_str()), &mut |l| logs.push(l)));
             dl_logged(r, logs)
+        }
+        other => return Err(format!("unknown fn {other}")),
+    })
+}
+
+/// `[dir]` with `<dir>\electron` (assets\fonts) and `<dir>\appdata`; apply also takes the font id.
+fn game_font_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    let dir = s(args, 0);
+    let p = game_font::FontPaths { app_data: js::path_join(&dir, "appdata"), electron_dir: js::path_join(&dir, "electron") };
+    match name {
+        "gameFont.apply" => game_font::apply_font(&p, args.get(1)).map_err(|_| "threw".to_string()),
+        "gameFont.state" => Ok(game_font::get_font_state(&p)),
+        other => Err(format!("unknown fn {other}")),
+    }
+}
+
+/// Errors the Node code throws with a fixed text compare word for word; others (JSON, zip and
+/// fs errors, worded by each runtime) as "threw".
+fn pack_error(message: &str) -> String {
+    let known = ["Missing modrinth.index.json", "Missing manifest.json", "MMC/Prism pack has no minecraft folder"];
+    if message.starts_with("Mod pack not found") || known.contains(&message) { message.to_string() } else { "threw".into() }
+}
+
+fn modpacks_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    let rt = http::runtime();
+    Ok(match name {
+        "modpacks.safeJoin" => json!(modpacks::safe_join(&s(args, 0), &js::or_empty(args.get(1)))),
+        "modpacks.inferLoaderFromResult" => modpacks::infer_loader_from_result(args.first()),
+        "modpacks.detectPackFormat" => {
+            let names: Vec<String> = args.first().and_then(Value::as_array).map(|a| a.iter().map(js::to_string).collect()).unwrap_or_default();
+            modpacks::detect_pack_format(&names, None)
+        }
+        "modpacks.persistModpackArchive" => modpacks::persist_modpack_archive(&s(args, 0), &s(args, 1), &s(args, 2)).map_err(|_| "threw".to_string())?,
+        "modpacks.installModpack" => {
+            let logs = std::sync::Mutex::new(Vec::new());
+            let r = rt.block_on(modpacks::install_modpack(&s(args, 0), &s(args, 1), &|l| logs.lock().unwrap().push(l)));
+            let logs = logs.into_inner().unwrap();
+            match r {
+                Ok(v) => json!({ "result": v, "logs": logs }),
+                Err(e) => json!({ "error": pack_error(&e), "logs": logs }),
+            }
         }
         other => return Err(format!("unknown fn {other}")),
     })
