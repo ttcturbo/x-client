@@ -1,13 +1,22 @@
 //! X Client core: launcher logic ported from the Electron backend (electron/*.cjs).
 //! Each module is checked against the Node original by the parity harness in rust/parity.
 
+pub mod appearance;
+pub mod cape_gallery;
 pub mod clock;
+pub mod elytra_bake;
 pub mod http;
+pub mod hud_bridge;
 pub mod incompatible_mods;
 pub mod js;
 pub mod launcher_store;
 pub mod mod_ops;
+pub mod mod_sanitize;
 pub mod modrinth_jar;
 pub mod options_vault;
 pub mod playtime;
+pub mod png;
+pub mod privacy;
 pub mod resource_packs;
+pub mod totem_texture;
+pub mod x_totem;

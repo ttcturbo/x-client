@@ -339,6 +339,8 @@ pub fn regex(pattern: &str, ignore_case: bool) -> regex::Regex {
                     ('s', false) => out.push_str(&format!("[{JS_WS}]")),
                     ('s', true) => out.push_str(JS_WS),
                     ('S', false) => out.push_str(&format!("[^{JS_WS}]")),
+                    // JS `\b` is an ASCII word boundary; Rust's default one is Unicode.
+                    ('b', false) => out.push_str(r"(?-u:\b)"),
                     ('D' | 'S' | 'w' | 'W' | 'b' | 'B', _) => panic!("\\{e} not supported by js::regex"),
                     _ => {
                         out.push('\\');
@@ -358,6 +360,24 @@ pub fn regex(pattern: &str, ignore_case: bool) -> regex::Regex {
                 out.push(']');
             }
             '.' if !in_class => out.push_str(r"[^\n\r\u{2028}\u{2029}]"),
+            // A letter range in a class (`[a-f]`) folds as two ranges, never `[aA-fF]`.
+            c if ignore_case && in_class && c.is_ascii_alphabetic() && chars.peek() == Some(&'-') => {
+                let mut ahead = chars.clone();
+                ahead.next();
+                match ahead.next() {
+                    Some(end) if end.is_ascii_alphabetic() => {
+                        chars.next();
+                        chars.next();
+                        let (a, b) = (c.to_ascii_lowercase(), end.to_ascii_lowercase());
+                        let (au, bu) = (c.to_ascii_uppercase(), end.to_ascii_uppercase());
+                        out.push_str(&format!("{a}-{b}{au}-{bu}"));
+                    }
+                    _ => {
+                        out.push(c.to_ascii_lowercase());
+                        out.push(c.to_ascii_uppercase());
+                    }
+                }
+            }
             c if ignore_case && c.is_ascii_alphabetic() => {
                 let (lo, up) = (c.to_ascii_lowercase(), c.to_ascii_uppercase());
                 if in_class {
@@ -398,6 +418,104 @@ pub fn capitalize_first(s: &str) -> String {
     match it.next() {
         Some(c) if c.len_utf16() == 1 => c.to_uppercase().chain(it).collect(),
         _ => s.to_string(),
+    }
+}
+
+/// `Math.round(x)`: halves round up (toward +Infinity), unlike Rust's `round`.
+pub fn round(x: f64) -> f64 {
+    let f = x.floor();
+    if x - f >= 0.5 { f + 1.0 } else { f }
+}
+
+/// `Math.max(a, b)` / `Math.min(a, b)`: NaN wins.
+pub fn max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.max(b) }
+}
+pub fn min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) }
+}
+
+/// Node's `path.win32.join(base, rel)`: `/` becomes `\`, repeated separators collapse, and
+/// `.` / `..` segments resolve.
+pub fn path_join(base: &str, rel: &str) -> String {
+    if rel.is_empty() {
+        return normalize_path(base);
+    }
+    normalize_path(&format!("{base}\\{rel}"))
+}
+
+/// Node's `path.win32.normalize` (drive-letter or relative paths).
+pub fn normalize_path(p: &str) -> String {
+    let p = p.replace('/', "\\");
+    let (prefix, rest) = match p.as_bytes() {
+        [d, b':', b'\\', ..] if d.is_ascii_alphabetic() => (p[..3].to_string(), &p[3..]),
+        _ => (String::new(), p.as_str()),
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in rest.split('\\') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                if parts.last().is_some_and(|l| *l != "..") {
+                    parts.pop();
+                } else if prefix.is_empty() {
+                    parts.push("..");
+                }
+            }
+            s => parts.push(s),
+        }
+    }
+    let mut out = prefix + &parts.join("\\");
+    if rest.ends_with('\\') && !parts.is_empty() {
+        out.push('\\');
+    }
+    out
+}
+
+/// `path.dirname(p)` for a normalized absolute Windows path.
+pub fn dirname(p: &str) -> String {
+    let trimmed = p.trim_end_matches('\\');
+    match trimmed.rfind('\\') {
+        Some(2) if trimmed.as_bytes().get(1) == Some(&b':') => trimmed[..3].to_string(),
+        Some(i) => trimmed[..i].to_string(),
+        None => ".".into(),
+    }
+}
+
+/// The `message` of a Node fs error, e.g. `EPERM: operation not permitted, unlink 'C:\x'`,
+/// from the Windows error that libuv would have mapped.
+pub fn fs_error_message(err: &std::io::Error, syscall: &str, path: &str) -> String {
+    let (code, text) = match err.raw_os_error() {
+        Some(2 | 3) => ("ENOENT", "no such file or directory"),
+        Some(5) => ("EPERM", "operation not permitted"),
+        Some(32 | 33) => ("EBUSY", "resource busy or locked"),
+        Some(80 | 183) => ("EEXIST", "file already exists"),
+        Some(145) => ("ENOTEMPTY", "directory not empty"),
+        Some(267) => ("ENOTDIR", "not a directory"),
+        _ => match err.kind() {
+            std::io::ErrorKind::NotFound => ("ENOENT", "no such file or directory"),
+            std::io::ErrorKind::PermissionDenied => ("EPERM", "operation not permitted"),
+            _ => ("UNKNOWN", "unknown error"),
+        },
+    };
+    format!("{code}: {text}, {syscall} '{path}'")
+}
+
+/// `a.localeCompare(b)` in Node's default (en-US) locale: ICU root collation, where `_` and
+/// `-` sort before digits, digits before letters, and `a` before `A` before `b`.
+pub fn locale_compare(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::sync::OnceLock;
+    static COLLATOR: OnceLock<icu_collator::CollatorBorrowed<'static>> = OnceLock::new();
+    COLLATOR
+        .get_or_init(|| icu_collator::Collator::try_new(Default::default(), Default::default()).expect("root collator"))
+        .compare(a, b)
+}
+
+/// `fs.statSync(p).mtimeMs`.
+pub fn mtime_ms(meta: &std::fs::Metadata) -> f64 {
+    match meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()) {
+        Some(d) => d.as_secs() as f64 * 1e3 + f64::from(d.subsec_nanos()) / 1e6,
+        None => 0.0,
     }
 }
 
@@ -454,5 +572,41 @@ mod tests {
         assert_eq!(win32_basename("a/b/"), "b");
         assert_eq!(win32_basename("C:x.zip"), "x.zip");
         assert_eq!(win32_basename(""), "");
+    }
+
+    #[test]
+    fn math_round_like_js() {
+        assert_eq!(round(2.5), 3.0);
+        assert_eq!(round(-2.5), -2.0);
+        assert_eq!(round(0.49999999999999994), 0.0);
+        assert_eq!(round(-0.6), -1.0);
+    }
+
+    #[test]
+    fn path_join_like_node_win32() {
+        assert_eq!(path_join("C:\\a\\b", "c/d.png"), "C:\\a\\b\\c\\d.png");
+        assert_eq!(path_join("C:\\a\\b\\electron", "..\\.."), "C:\\a");
+        assert_eq!(path_join("C:\\a", "..\\..\\x"), "C:\\x");
+        assert_eq!(path_join("C:\\a\\\\b\\", ".\\c"), "C:\\a\\b\\c");
+        assert_eq!(dirname("C:\\a\\b.jar"), "C:\\a");
+        assert_eq!(dirname("C:\\b.jar"), "C:\\");
+    }
+
+    #[test]
+    fn locale_compare_like_node_en_us() {
+        // Node: ['b','a','A','_a','-a','a b','ab','a-b','a_b','a.b','a+b','a1','10','9','B'].sort(localeCompare)
+        let mut v = ["b", "a", "A", "_a", "-a", "a b", "ab", "a-b", "a_b", "a.b", "a+b", "a1", "10", "9", "B"];
+        v.sort_by(|a, b| locale_compare(a, b));
+        assert_eq!(v, ["_a", "-a", "10", "9", "a", "A", "a b", "a_b", "a-b", "a.b", "a+b", "a1", "ab", "b", "B"]);
+    }
+
+    #[test]
+    fn regex_word_boundary_is_ascii() {
+        let r = regex(r"\b26\.(\d+)\b", false);
+        assert!(r.is_match("x 26.2"));
+        assert!(!r.is_match("a26.2"));
+        assert!(r.is_match("é26.2"), "é is not an ASCII word character, so \\b matches before 26");
+        assert!(regex("[a-f]", true).is_match("E"));
+        assert!(!regex("[a-f]", true).is_match("_"));
     }
 }

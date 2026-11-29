@@ -9,6 +9,8 @@ and "the unit tests pass" don't count.
 node rust/parity/run.cjs                          # every ported module
 node rust/parity/run.cjs httpGet --seed 7         # one module, replay a seed
 node rust/parity/live-modrinth.cjs                # real Modrinth: byte-identical jars
+node rust/parity/coverage.cjs                     # which paths the random cases reach
+node rust/parity/cache-check.cjs                  # Node and Rust share the jar cache file
 .\rust\cargo.ps1 test                             # Rust unit tests
 .\rust\cargo.ps1 run -p xclient-app               # the GPUI window
 ```
@@ -39,6 +41,14 @@ node rust/parity/live-modrinth.cjs                # real Modrinth: byte-identica
 | playtime | ✅ done | 5 seeds × 300 scripts on a fake clock: sessions, checkpoints, crash recovery of an orphaned session |
 | modOps | ✅ done | 3 seeds × 500 scripts: pending queue (incl. ops that stay stuck), blocklist + its mtime cache |
 | incompatibleMods | ✅ done | 5 seeds × 1000 generated Fabric crash logs; `coverage.cjs` confirms install/update fixes, merged reasons and locked jars all occur |
+| privacy | ✅ done | 5 seeds: privacy.json of every shape, odd patches, no-Electron-app case |
+| appearance | ✅ done | 5 seeds: odd scales/colours/unknown keys; accent palette checked against the renderer snippet's CSS variables for random colours |
+| capeGallery | ✅ done | 5 seeds: missing files, odd fields, page/limit edge values; sort uses ICU collation like `localeCompare` |
+| elytraBake (+ PNG reader/writer) | ✅ done | 5 seeds: PNG reader on odd/broken files (colour types, filters, palettes, short data, bad zlib, masked chunk names); elytra baking on many cape sizes and the designed-elytra marker |
+| xTotem | ✅ done | 5 seeds of accent colours; every frame pixel-identical (trig via `libm`, fdlibm like V8) |
+| totemTexture | ✅ done | 5 seeds: classic/slim/legacy skins, sprites, big pictures, broken files; shipped, missing and odd templates |
+| hudBridgeInject | ✅ done | 5 seeds of install scripts across MC versions/loaders, bundled/26.3/dev jars, newer/older/locked jars in mods; HUD JSON bridges on a fake clock |
+| modSanitize | ✅ done | 5 seeds (9000 cases): range/filename judges, fabric.mod.json reading incl. nested jars, whole mods folders sanitized; `cache-check.cjs` confirms each side reads the jar cache file the other wrote |
 | GPUI shell | 🟡 proof of concept | Window opens and draws; button calls the core over the network runtime (`--smoke`) |
 
 ### Bugs the harness found in the shipping Electron app (fixed in Node too)
@@ -61,21 +71,38 @@ Files X Client writes itself, in shapes it never writes, aren't fuzzed: a playti
 `profiles` is an array or whose rows aren't objects, a profile named `__proto__`. Node does
 odd things there (writes into `Object.prototype`); the Rust port starts a fresh row instead.
 
+- PNGs the Rust side writes are compressed differently, so they're compared by chunk CRCs and
+  decoded pixels, not bytes. Images over 2^26 pixels are refused instead of allocated.
+- `accentCssSnippet` (a JS string for Electron's renderer) becomes `accent_palette` (the values).
+- capeGallery: gallery titles must be strings (Node throws otherwise, only sometimes).
+- totemTexture's dev-only `makePreviewTransparent` (rewrites assets in the repo) isn't ported.
+- Where Node logs a caught error's text ("Video mod skipped: …"), only the fact that it failed
+  is compared; thrown errors are compared as "threw".
+
 ### Checking the checks
 
 `node rust/parity/coverage.cjs` counts which paths the random cases actually reach, so a PASS
 can't come from every case taking the boring branch.
 
+It earned its keep in the third batch: test paths had lost their separator (`$DIRmods`), so
+both sides were pointed at folders that didn't exist and agreed on "nothing there". The
+coverage counts (no jar ever installed or disabled) showed it; `run.cjs` now refuses any
+`$DIR` not followed by a separator.
+
 ## Order
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next (no internal deps):** modSanitize (zip), elytraBake, totemTexture, xTotem,
-hudBridgeInject, videoModBridge, capeGallery, appearance, psHost, privacy
+**Next:** modMigrate, modDownload, perfMods, gameFont, discs, modpacks, servers (NBT:
+`prismarine-nbt`), javaRuntime, performance, stallWatch, shaders, skindex, skinmcCapes,
+cosmetics, totem
 
-**Then:** modMigrate, modDownload, perfMods, gameFont, discs, modpacks, servers (NBT:
-`prismarine-nbt`), javaRuntime, performance, winFocus, winInput, stallWatch, shaders,
-skindex, skinmcCapes, cosmetics, totem
+**Windows helpers (checked live, not by fixtures):** psHost, winFocus, winInput. The Rust
+port calls Win32 directly instead of running a PowerShell host; checked by asking both for
+the foreground window, process tree and window bounds on the same machine.
+
+**Live socket:** videoModBridge (with videoOverlay), checked with a fake mod client sending
+the same packets to both servers.
 
 **Needs a Rust replacement for an npm package:**
 - auth: `msmc` → Microsoft/Xbox/Minecraft sign-in flow

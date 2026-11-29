@@ -2,6 +2,8 @@
 //! prints a JSON array of results. rust/parity/run.cjs sends the same calls to the Node
 //! original and compares the two answers.
 
+mod batch3;
+
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::Path;
@@ -67,7 +69,7 @@ fn call(name: &str, args: &[Value]) -> Result<Value, String> {
         name if name.starts_with("httpGet.") || name.starts_with("modrinthJar.") => {
             return net_call(name, args).map_err(|e| net_error_class(&e));
         }
-        other => return Err(format!("unknown fn {other}")),
+        other => return batch3::call(other, args),
     })
 }
 

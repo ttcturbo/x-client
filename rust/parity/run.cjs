@@ -29,7 +29,7 @@ const count = Number(flag('count', 1500));
 const only = argv.filter((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
 
 function buildRust() {
-  const r = spawnSync('powershell', ['-NoProfile', '-File', path.join(RUST, 'cargo.ps1'), 'build', '-q', '-p', 'xclient-parity'], {
+  const r = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(RUST, 'cargo.ps1'), 'build', '-q', '-p', 'xclient-parity'], {
     stdio: 'inherit',
   });
   if (r.status !== 0) throw new Error('cargo build failed');
@@ -91,6 +91,12 @@ async function checkModuleInner(spec, exe) {
   const mod = require(path.join(ROOT, 'electron', spec.module));
   const rng = makeRng(seed);
   const cases = spec.cases(rng, count);
+  // `$DIRmods` (a lost separator) points both sides at a folder that doesn't exist, and they
+  // then agree about nothing. Refuse such cases instead of passing them.
+  for (const c of cases) {
+    const bad = JSON.stringify(c.args).match(/\$DIR(?!\\\\|\/|")[^"]{0,20}/);
+    if (bad) throw new Error(`${spec.name}: path without a separator after $DIR: ${bad[0]}`);
+  }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), `xclient-parity-${spec.name}-`));
 
   const nodeResults = [];

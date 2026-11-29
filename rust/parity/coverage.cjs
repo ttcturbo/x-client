@@ -25,7 +25,7 @@ function run(name, inspect) {
     const args = JSON.parse(JSON.stringify(c.args).split('$DIR').join(JSON.stringify(dir).slice(1, -1)));
     const fn = spec.node?.[c.fn] || ((m, a) => m[c.fn](...a));
     try {
-      inspect(c.fn, fn(mod, args), bump);
+      inspect(c.fn, fn(mod, args), bump, args, mod);
     } catch {
       bump(`${name}: threw`);
     }
@@ -57,6 +57,30 @@ run('modOps', (_, r, b) => {
     if (x.ok?.result?.applied > 0) b('modOps: pending ops applied');
     if (x.ok?.result?.remaining > 0) b('modOps: ops left queued (locked/failed)');
     if (x.ok === true) b('modOps: true results');
+  }
+});
+run('modSanitize', (fn, r, b, args, mod) => {
+  if (fn === 'sanitizeModsForVersion') {
+    if (r.result.disabled > 0) b('modSanitize: sanitize disabled jars');
+    for (const l of r.logs) b(`modSanitize: log ${l.replace(/· [^·]+ · /, '· <jar> · ').replace(/\(?[\d.]+\)?$|for .*$/, '').slice(0, 70)}`);
+  }
+  if (fn === 'jarWrongForMcVersion' && r) {
+    const info = mod.readFabricMod(args[0]);
+    const byName = mod.filenameWrongFor(args[1], args[2] || path.basename(args[0]));
+    const byRange = info.minecraft && mod.rangeWrongFor(args[1], info.minecraft);
+    b(`modSanitize: jarWrong via ${byName ? 'file name' : byRange ? 'own range' : 'nested jar'}`);
+  }
+  if (fn === 'readFabricMod' && r.nested.length) b('modSanitize: read nested mods');
+  if (fn === 'readFabricMod' && r.provides.length > 1) b('modSanitize: read provides');
+  if (/WrongFor$/.test(fn)) b(`modSanitize: ${fn} ${r}`);
+});
+run('hudBridgeInject', (_, r, b) => {
+  for (const x of r) {
+    if (x?.result?.installed?.length) b('hud: installed jars');
+    if (x?.result?.removed?.length) b('hud: removed jars (unsupported version)');
+    if (x?.error) b('hud: ensure threw');
+    if (x && typeof x === 'object' && 'stale' in x) b(`hud: bridge stale=${x.stale}`);
+    for (const l of x?.logs || []) b(`hud: log ${l.replace(/·.*|Minecraft .*|: .*/, '').slice(0, 60)}`);
   }
 });
 console.log(Object.entries(tally).sort().map(([k, v]) => `${String(v).padStart(5)}  ${k}`).join('\n'));

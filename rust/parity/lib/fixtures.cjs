@@ -8,7 +8,21 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { summarize: pngSummary, SIG } = require('./pngTools.cjs');
 const AdmZip = require(path.resolve(__dirname, '..', '..', '..', 'node_modules', 'adm-zip'));
+
+/** Zip entries: a string (UTF-8), { bytes: base64 }, or { zip: {...} } for a jar inside a jar. */
+function zipBuffer(entries) {
+  const zip = new AdmZip();
+  for (const [name, content] of Object.entries(entries)) {
+    let data;
+    if (typeof content === 'string') data = Buffer.from(content, 'utf8');
+    else if (content.bytes != null) data = Buffer.from(content.bytes, 'base64');
+    else data = zipBuffer(content.zip);
+    zip.addFile(name, data);
+  }
+  return zip.toBuffer();
+}
 
 function buildFixture(dir, fixture) {
   fs.mkdirSync(dir, { recursive: true });
@@ -24,8 +38,7 @@ function buildFixture(dir, fixture) {
     else if (spec.bytes != null) fs.writeFileSync(file, Buffer.from(spec.bytes, 'base64'));
     else if (spec.zip) {
       const zip = new AdmZip();
-      for (const [name, content] of Object.entries(spec.zip)) zip.addFile(name, Buffer.from(content, 'utf8'));
-      zip.writeZip(file);
+      fs.writeFileSync(file, zipBuffer(spec.zip));
     } else if (spec.dir) fs.mkdirSync(file, { recursive: true });
   }
 }
@@ -52,11 +65,15 @@ function snapshot(dir) {
         out[`${rel}/`] = 'dir';
         walk(full);
       } else if (/\.zip$/i.test(name)) out[rel] = readZip(full);
-      else out[rel] = fs.readFileSync(full).toString('utf8');
+      else {
+        const buf = fs.readFileSync(full);
+        // PNGs: compared by pixels (after a chunk/CRC check), not by compressed bytes.
+        out[rel] = buf.subarray(0, 8).equals(SIG) ? pngSummary(buf) : buf.toString('utf8');
+      }
     }
   };
   walk(dir);
   return out;
 }
 
-module.exports = { buildFixture, snapshot };
+module.exports = { buildFixture, snapshot, zipBuffer };
