@@ -247,6 +247,15 @@ async fn get_following(url: &str, headers: &[(String, String)]) -> Result<(reqwe
     Err(format!("Too many redirects for {url}"))
 }
 
+/// GET following redirects: the final status and body, like `fetch(url, { redirect: 'follow' })`
+/// then `arrayBuffer()`.
+pub async fn get_bytes_following(url: &str, headers: &[(String, String)]) -> Result<(u16, Vec<u8>), String> {
+    let (res, _) = get_following(url, headers).await?;
+    let status = res.status().as_u16();
+    let body = res.bytes().await.map_err(|e| e.to_string())?;
+    Ok((status, body.to_vec()))
+}
+
 /// GET JSON following redirects; `Request failed (<status>) <url>` for an error status.
 pub async fn get_json_following(url: &str, headers: &[(String, String)]) -> Result<Value, String> {
     let (res, _) = get_following(url, headers).await?;

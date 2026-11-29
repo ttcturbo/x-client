@@ -90,6 +90,33 @@ pub fn set_pack_selected(text: &str, entry: &str, enable: bool) -> String {
     upsert_json_line(text, "resourcePacks", &next)
 }
 
+/// Drop `entry` from the `incompatibleResourcePacks` line (left alone when it isn't a JSON array).
+fn strip_incompatible(text: &str, entry: &str) -> String {
+    let Some((start, end, raw)) = find_line(text, "incompatibleResourcePacks") else { return text.to_string() };
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else { return text.to_string() };
+    let next: Vec<Value> = items.into_iter().filter(|x| js::to_string(x) != entry).collect();
+    format!("{}incompatibleResourcePacks:{}{}", &text[..start], js::stringify(&Value::Array(next), 0), &text[end..])
+}
+
+/// Turn a generated pack (`file/X-Client-Totem`, `file/X-Client-Discs`) on or off in
+/// `<game_dir>\options.txt`, and take it off the incompatible list. Write failures are
+/// ignored, as in Node.
+pub fn enable_pack_in_options(game_dir: &str, entry: &str, enable: bool) {
+    if game_dir.is_empty() {
+        return;
+    }
+    let file = js::path_join(game_dir, "options.txt");
+    let text = if Path::new(&file).exists() { fs::read(&file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default() } else { String::new() };
+    let text = set_pack_selected(&text, entry, enable);
+    let mut text = strip_incompatible(&text, entry);
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    if fs::create_dir_all(game_dir).is_ok() {
+        let _ = fs::write(&file, text);
+    }
+}
+
 fn num(x: f64) -> Value {
     serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
 }

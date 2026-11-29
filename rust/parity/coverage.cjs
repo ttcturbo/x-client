@@ -234,4 +234,20 @@ fromDump('totem', (fn, r, b) => {
   const m = String(r.message || '').replace(/·.*|\d[\d.]*s/g, '…').slice(0, 55);
   b(`totem: ${fn} ${r.ok ? 'ok' : 'not ok'} ${m}${r.needsClip ? ' [needsClip]' : ''}${r.textureFrames > 1 ? ' [animated]' : ''}${r.xTotem ? ' [x totem]' : ''}`);
 });
+fromDump('discs', (fn, r, b, args) => {
+  if (['cleanDisplayName', 'parseFfmpegDuration', 'isYoutubeUrl', 'youtubeFailMessage'].includes(fn)) return b(`discs: ${fn} -> ${typeof r === 'string' ? (r ? 'text' : 'empty') : r}`);
+  if (r === undefined) return b(`discs: ${fn} threw`);
+  if (fn === 'ensureDiscPack') return b(`discs: ensure enabled=${r.enabled} count=${Math.min(r.count, 3)}${r.count > 3 ? '+' : ''}`);
+  if (fn === 'previewDisc') return b(`discs: preview ${r.ok ? (String(r.preview).startsWith('data:audio/ogg') ? 'ogg' : 'other') : r.message}`);
+  const m = String(r.message || '').replace(/^(Replaced|Saved) .*? as .*? ·/, '$1 … as … ·').replace(/^\S+ (plays|is back)/, '… $1').slice(0, 70);
+  b(`discs: ${fn} ${r.ok ? 'ok' : 'not ok'} ${m}`);
+  if (r.discs) {
+    b(`discs: state custom=${Math.min(r.customCount, 3)}${r.customCount > 3 ? '+' : ''}`);
+    if (r.discs.some((d) => d.icon)) b('discs: state has icons');
+    if (r.discs.some((d) => d.source === 'youtube')) b('discs: state has a YouTube disc');
+    if (r.discs.some((d) => d.playback === 'ears')) b('discs: state has an ears disc');
+    if (r.discs.some((d) => d.volume !== 100)) b('discs: state has a volume change');
+    if (r.discs.some((d) => d.sourceName && typeof d.sourceName !== 'string')) b('discs: state has a non-text name');
+  }
+});
 console.log(Object.entries(tally).sort().map(([k, v]) => `${String(v).padStart(5)}  ${k}`).join('\n'));

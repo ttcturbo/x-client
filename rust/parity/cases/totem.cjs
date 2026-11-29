@@ -161,7 +161,7 @@ module.exports = {
     // Removing the active saved pop sound (forget): a combination random fixtures rarely make.
     const forgetFx = {
       'electron/assets/totem-item.png': { bytes: b64(TEMPLATE) },
-      'appdata/.xclient/totem/totem.json': JSON.stringify({ soundStored: 'totem_pop.ogg', soundId: 'c_abc', soundName: 'Mine', customName: 'Mine', customStored: 'customs\c_abc.ogg', customSounds: [{ id: 'c_abc', name: 'Mine', stored: 'customs\c_abc.ogg' }, { id: 'c_other', name: 'Other', stored: 'customs\c_other.ogg' }] }),
+      'appdata/.xclient/totem/totem.json': JSON.stringify({ soundStored: 'totem_pop.ogg', soundId: 'c_abc', soundName: 'Mine', customName: 'Mine', customStored: 'customs\\c_abc.ogg', customSounds: [{ id: 'c_abc', name: 'Mine', stored: 'customs\\c_abc.ogg' }, { id: 'c_other', name: 'Other', stored: 'customs\\c_other.ogg' }] }),
       'appdata/.xclient/totem/totem_pop.ogg': { bytes: b64(OOF) },
       'appdata/.xclient/totem/customs/c_abc.ogg': { bytes: b64(OOF) },
       'appdata/.xclient/totem/customs/c_other.ogg': { bytes: b64(OOF) },

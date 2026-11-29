@@ -599,6 +599,66 @@ pub fn parse_int(s: &str) -> f64 {
     if neg { -n } else { n }
 }
 
+/// `arr.sort(cmp)` as V8 runs it on an array shorter than 64: one run is found (a descending
+/// one reversed), then the rest goes in by binary insertion. Done step for step, a comparator
+/// that isn't consistent (`a.includes(x) ? -1 : b.includes(x) ? 1 : 0`) leaves the same order
+/// as Node. Longer arrays use a stable sort, which is what V8 gives for consistent comparators.
+pub fn v8_sort<T>(v: &mut [T], mut cmp: impl FnMut(&T, &T) -> f64) {
+    let n = v.len();
+    if n < 2 {
+        return;
+    }
+    if n >= 64 {
+        v.sort_by(|a, b| cmp(a, b).partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal));
+        return;
+    }
+    let descending = cmp(&v[1], &v[0]) < 0.0;
+    let mut run = 2;
+    while run < n {
+        let order = cmp(&v[run], &v[run - 1]);
+        if (descending && order >= 0.0) || (!descending && order < 0.0) {
+            break;
+        }
+        run += 1;
+    }
+    if descending {
+        v[..run].reverse();
+    }
+    for start in run..n {
+        let (mut left, mut right) = (0, start);
+        while left < right {
+            let mid = left + ((right - left) >> 1);
+            if cmp(&v[start], &v[mid]) < 0.0 {
+                right = mid;
+            } else {
+                left = mid + 1;
+            }
+        }
+        v[left..=start].rotate_right(1);
+    }
+}
+
+/// `{ ...v }`: an object's own fields, an array's or string's indexes; nothing for other values.
+pub fn spread(v: Option<&Value>) -> serde_json::Map<String, Value> {
+    match v {
+        Some(Value::Object(m)) => m.clone(),
+        Some(Value::Array(items)) => items.iter().enumerate().map(|(i, x)| (i.to_string(), x.clone())).collect(),
+        Some(Value::String(s)) => s.chars().enumerate().map(|(i, c)| (i.to_string(), Value::String(c.to_string()))).collect(),
+        _ => serde_json::Map::new(),
+    }
+}
+
+/// Node's `path.win32.extname(p)`: from the last `.` of the last segment, but `''` for a
+/// name that starts with its only dot (`.mp3`) and for `..`.
+pub fn extname(p: &str) -> &str {
+    let base = win32_basename(p);
+    match base.rfind('.') {
+        None | Some(0) => "",
+        Some(_) if base == ".." => "",
+        Some(i) => &base[i..],
+    }
+}
+
 /// `a < b` on JS strings: UTF-16 code unit order.
 pub fn utf16_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
@@ -627,6 +687,33 @@ pub fn win32_basename(p: &str) -> &str {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn v8_sort_matches_node_for_an_inconsistent_comparator() {
+        // Expected orders printed by Node 24 for `a.includes('26.2') ? -1 : b.includes('26.2') ? 1 : 0`.
+        let cmp = |a: &&str, b: &&str| if a.contains("26.2") { -1.0 } else if b.contains("26.2") { 1.0 } else { 0.0 };
+        for (input, want) in [
+            (vec!["a", "x26.2", "b", "y26.2", "c"], vec!["y26.2", "x26.2", "a", "b", "c"]),
+            (vec!["p26.2", "q26.2", "r26.2"], vec!["r26.2", "q26.2", "p26.2"]),
+            (vec!["z", "y", "x26.2"], vec!["x26.2", "z", "y"]),
+            (vec!["1.21.JSON", "26.2.json", "fabric-26.2.json", "arr.json"], vec!["fabric-26.2.json", "26.2.json", "1.21.JSON", "arr.json"]),
+        ] {
+            let mut v = input.clone();
+            v8_sort(&mut v, cmp);
+            assert_eq!(v, want, "sorting {input:?}");
+        }
+    }
+
+    #[test]
+    fn extname_matches_node() {
+        let cases = [
+            ("a.mp3", ".mp3"), (".mp3", ""), ("..", ""), ("...", "."), ("..c", ".c"), ("a.", "."),
+            (r"C:\x\song.WAV", ".WAV"), (r"dir\.hidden", ""), ("x.tar.gz", ".gz"), ("noext", ""),
+        ];
+        for (p, want) in cases {
+            assert_eq!(extname(p), want, "extname({p:?})");
+        }
+    }
 
     #[test]
     fn numbers_print_like_js() {

@@ -5,6 +5,8 @@ const { spawn, spawnSync } = require('child_process');
 
 const PACK_FOLDER = 'X-Client-Discs';
 const PACK_ENTRY = `file/${PACK_FOLDER}`;
+// The parity harness (rust/parity) sends fixed hosts to a local fake server.
+const via = (url) => (process.env.XCLIENT_HOST_PROXY ? url.replace(/^https:\/\//, `${process.env.XCLIENT_HOST_PROXY}/`) : url);
 
 const DISCS = [
   { id: '13', name: '13', artist: 'C418', color: '#c9b037' },
@@ -235,7 +237,15 @@ function findFfmpeg() {
 function runCmd(cmd, args, { timeoutMs = 180000 } = {}) {
   return new Promise((resolve) => {
     let settled = false;
-    const child = spawn(cmd, args, { windowsHide: true });
+    let child;
+    try {
+      child = spawn(cmd, args, { windowsHide: true });
+    } catch (err) {
+      // spawn throws (rather than emitting 'error') for a file that isn't a program, e.g. a
+      // corrupt yt-dlp.exe; report it like any other failed run.
+      resolve({ ok: false, status: -1, stdout: '', stderr: err instanceof Error ? err.message : String(err) });
+      return;
+    }
     let stdout = '';
     let stderr = '';
     const finish = (result) => {
@@ -873,7 +883,7 @@ async function downloadYtDlp(app) {
     process.platform === 'win32'
       ? 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe'
       : 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp';
-  const res = await fetch(url, {
+  const res = await fetch(via(url), {
     redirect: 'follow',
     headers: { 'User-Agent': 'X-Client/1.0' },
   });

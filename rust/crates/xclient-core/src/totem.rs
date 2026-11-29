@@ -182,29 +182,8 @@ fn touch_reload_flag(p: &Paths) {
     let _ = std::fs::write(js::path_join(&p.xclient(), "totem-reload.json"), body);
 }
 
-fn strip_incompatible(text: &str) -> String {
-    let Some((start, end, raw)) = resource_packs::find_line(text, "incompatibleResourcePacks") else { return text.to_string() };
-    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else { return text.to_string() };
-    let entry = format!("file/{PACK_FOLDER}");
-    let next: Vec<Value> = items.into_iter().filter(|x| js::to_string(x) != entry).collect();
-    format!("{}incompatibleResourcePacks:{}{}", &text[..start], js::stringify(&Value::Array(next), 0), &text[end..])
-}
-
-/// Turn the pack on/off in options.txt (write failures are ignored, as in Node).
 fn enable_pack_in_options(game_dir: &str, enable: bool) {
-    if game_dir.is_empty() {
-        return;
-    }
-    let file = js::path_join(game_dir, "options.txt");
-    let text = if exists(&file) { std::fs::read(&file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default() } else { String::new() };
-    let text = resource_packs::set_pack_selected(&text, &format!("file/{PACK_FOLDER}"), enable);
-    let mut text = strip_incompatible(&text);
-    if !text.ends_with('\n') {
-        text.push('\n');
-    }
-    if std::fs::create_dir_all(game_dir).is_ok() {
-        let _ = std::fs::write(&file, text);
-    }
+    resource_packs::enable_pack_in_options(game_dir, &format!("file/{PACK_FOLDER}"), enable);
 }
 
 fn rebuild_pack(p: &Paths) -> Res<Map<String, Value>> {

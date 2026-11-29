@@ -12,7 +12,49 @@ use xclient_core::video_bridge::{Bridge, Event};
 use xclient_core::{http, js};
 
 pub fn handles(name: &str) -> bool {
-    name.starts_with("videoModBridge.") || name.starts_with("capeProviderInject.") || name.starts_with("screenshots.")
+    name.starts_with("videoModBridge.") || name.starts_with("capeProviderInject.") || name.starts_with("screenshots.") || name.starts_with("discs.")
+}
+
+/// discs: `[dir, opts, modeUrl]`, app data in `<dir>\appdata`, home in `<dir>\home`, the
+/// repo's bundled ffmpeg. The mode URL picks what the fake github serves for yt-dlp.
+fn discs_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::discs;
+    let s = |i: usize| js::or_empty(args.get(i));
+    match name {
+        "discs.cleanDisplayName" => return Ok(json!(discs::clean_display_name(&s(0)))),
+        "discs.parseFfmpegDuration" => return Ok(json!(discs::parse_ffmpeg_duration(&s(0)))),
+        "discs.isYoutubeUrl" => return Ok(json!(discs::is_youtube_url(&s(0)))),
+        "discs.youtubeFailMessage" => return Ok(json!(discs::youtube_fail_message(&s(0)))),
+        _ => {}
+    }
+    xclient_core::clock::set_test_now(Some(1_760_000_000_000.0));
+    let rt = http::runtime();
+    if let Some(url) = args.get(2).and_then(Value::as_str).filter(|u| u.contains("/mode/")) {
+        let _ = rt.block_on(http::get_json_following(url, &[]));
+    }
+    let dir = s(0);
+    let repo = std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+    let p = discs::Paths {
+        app_data: js::path_join(&dir, "appdata"),
+        home: js::path_join(&dir, "home"),
+        bundled_ffmpeg: Some(js::path_join(&repo, r"node_modules\ffmpeg-static\ffmpeg.exe")),
+        resources_dir: String::new(),
+        temp_dir: std::env::var("TEMP").unwrap_or_default(),
+    };
+    let o = args.get(1).cloned().unwrap_or(json!({}));
+    let threw = |_: String| "threw".to_string();
+    match name {
+        "discs.getDiscs" => rt.block_on(discs::get_discs(&p)).map_err(threw),
+        "discs.applyFile" => discs::apply_file(&p, &o).map_err(threw),
+        "discs.applyYoutube" => rt.block_on(discs::apply_youtube(&p, &o)).map_err(threw),
+        "discs.setPlayback" => discs::set_playback(&p, &o).map_err(threw),
+        "discs.setVolume" => discs::set_volume(&p, &o).map_err(threw),
+        "discs.previewDisc" => discs::preview_disc(&p, &o).map_err(threw),
+        "discs.clearDisc" => discs::clear_disc(&p, &o).map_err(threw),
+        "discs.clearAll" => discs::clear_all(&p).map_err(threw),
+        "discs.ensureDiscPack" => rt.block_on(discs::ensure_disc_pack(&p, &s(1))).map_err(threw),
+        other => Err(format!("unknown fn {other}")),
+    }
 }
 
 fn cape_provider_call(name: &str, args: &[Value]) -> Result<Value, String> {
@@ -116,6 +158,9 @@ fn unb64(text: &str) -> Vec<u8> {
 pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
     if name.starts_with("capeProviderInject.") {
         return cape_provider_call(name, args);
+    }
+    if name.starts_with("discs.") {
+        return discs_call(name, args);
     }
     if name.starts_with("screenshots.") {
         use xclient_core::screenshots as shots;
