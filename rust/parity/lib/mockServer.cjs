@@ -15,10 +15,16 @@ function startMockServer(modrinth = {}) {
   const log = [];
   const sockets = new Set();
   const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => handle(req, res, Buffer.concat(chunks).toString('utf8')));
+  });
+  function handle(req, res, body) {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
     const isApi = p.startsWith('/json/') || p.startsWith('/v2/');
-    log.push(`${p}${url.search} ua=${req.headers['user-agent']}${isApi ? ` accept=${req.headers.accept} x=${req.headers['x-test'] || ''}` : ''}`);
+    const post = req.method === 'POST' ? ` POST type=${req.headers['content-type']} body=${body}` : '';
+    log.push(`${p}${url.search} ua=${req.headers['user-agent']}${isApi ? ` accept=${req.headers.accept} x=${req.headers['x-test'] || ''}` : ''}${post}`);
     const parts = p.split('/').filter(Boolean);
     const json = (status, text) => {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text) });
@@ -81,6 +87,14 @@ function startMockServer(modrinth = {}) {
         res.writeHead(200, { 'Content-Length': 4000 });
         return res.write(bytes(1000));
       }
+      case 'dl/blob': {
+        // Bytes given by the case file (modrinth.__blobs[name], base64): real jars to install.
+        const blob = modrinth.__blobs?.[decodeURIComponent(parts[2])];
+        if (blob == null) return json(404, '{}');
+        const body = Buffer.from(blob, 'base64');
+        res.writeHead(200, { 'Content-Length': body.length });
+        return res.end(body);
+      }
       case 'dl/304':
         res.writeHead(304);
         return res.end();
@@ -88,6 +102,8 @@ function startMockServer(modrinth = {}) {
         res.writeHead(302, { 'Content-Length': 3 });
         return res.end('abc');
       case 'v2/project': {
+        // /v2/project/<id>: project metadata from modrinth.__projects.
+        if (parts.length === 3) return answer(modrinth.__projects?.[decodeURIComponent(parts[2])]);
         // /v2/project/<slug>/version?loaders=..&game_versions=..
         const slug = decodeURIComponent(parts[2]);
         const game = JSON.parse(url.searchParams.get('game_versions') || '[]')[0];
@@ -96,10 +112,42 @@ function startMockServer(modrinth = {}) {
         if (typeof entry === 'string') return json(Number(entry) || 500, '{}');
         return json(200, JSON.stringify(entry).split('$HOST').join(`http://127.0.0.1:${server.address().port}`));
       }
+      case 'v2/projects': {
+        const ids = JSON.parse(url.searchParams.get('ids') || '[]');
+        if (ids.some((id) => modrinth.__fail?.[id])) return answer(modrinth.__fail[ids.find((id) => modrinth.__fail[id])]);
+        return answer(ids.map((id) => modrinth.__projects?.[id]).filter(Boolean));
+      }
+      case 'v2/version': return answer(modrinth.__versions?.[decodeURIComponent(parts[2])]);
+      case 'v2/search': return answer(modrinth.__search?.[url.searchParams.get('query')] ?? { hits: [] });
+      case 'v2/version_files': {
+        // POST {hashes}: current version per hash; /update adds {loaders, game_versions}.
+        let q;
+        try {
+          q = JSON.parse(body);
+        } catch {
+          return json(400, '{}');
+        }
+        const failing = (q.hashes || []).map((h) => modrinth.__fail?.[h]).find(Boolean);
+        if (failing) return answer(failing);
+        const out = {};
+        for (const h of q.hashes || []) {
+          const entry = parts[2] === 'update' ? modrinth.__update?.[h]?.[(q.game_versions || [])[0]] : modrinth.__current?.[h];
+          if (entry && (!entry.loaders || (q.loaders || []).some((l) => entry.loaders.includes(l)))) out[h] = entry;
+        }
+        return answer(out);
+      }
       default:
         return json(404, '{}');
     }
-  });
+
+    /** A value to send as JSON ($HOST filled in), a status code as a string, 'reset', or undefined → 404. */
+    function answer(v) {
+      if (v === undefined) return json(404, '{"error":"not_found"}');
+      if (v === 'reset') return req.socket.destroy();
+      if (typeof v === 'string') return json(Number(v) || 500, '{}');
+      return json(200, JSON.stringify(v).split('$HOST').join(`http://127.0.0.1:${server.address().port}`));
+    }
+  }
   server.on('connection', (s) => {
     sockets.add(s);
     s.on('close', () => sockets.delete(s));

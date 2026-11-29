@@ -73,7 +73,7 @@ pub fn encode_uri_component(s: &str) -> String {
 }
 
 /// `URLSearchParams.toString()` for one value.
-fn form_encode(s: &str) -> String {
+pub fn form_encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"*-._".contains(&b) {

@@ -189,6 +189,41 @@ pub async fn request_json(url: &str, headers: &[(String, String)], timeout: Dura
     cancellable(work).await
 }
 
+/// `fetch(url, { method, body, signal: AbortSignal.timeout(...) })` then `res.json()`, as code
+/// that calls `fetch` directly does (no offline counter, no Cancel). Errors carry fetch's
+/// wording: "fetch failed" for a transport error, `on_status(status)` for a non-2xx answer.
+pub async fn fetch_json(
+    url: &str,
+    post_json: Option<String>,
+    headers: &[(String, String)],
+    timeout: Duration,
+    on_status: impl Fn(u16) -> String,
+) -> Result<Value, String> {
+    let work = async {
+        let mut req = match &post_json {
+            Some(_) => CLIENT.post(url),
+            None => CLIENT.get(url),
+        };
+        for (k, v) in headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        if let Some(body) = post_json {
+            req = req.body(body);
+        }
+        let res = req.send().await.map_err(|_| "fetch failed".to_string())?;
+        let status = res.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(on_status(status));
+        }
+        let body = res.bytes().await.map_err(|_| "fetch failed".to_string())?;
+        serde_json::from_str(&String::from_utf8_lossy(&body)).map_err(|e| format!("JSON: {e}"))
+    };
+    match tokio::time::timeout(timeout, work).await {
+        Ok(r) => r,
+        Err(_) => Err("The operation was aborted due to timeout".into()),
+    }
+}
+
 /// Download to `dest`, following up to 8 redirects. Gives up after `idle` with no data.
 pub async fn download_file(url: &str, dest: &Path, headers: &[(String, String)], idle: Duration) -> Result<PathBuf, NetError> {
     reject_if_blocked()?;

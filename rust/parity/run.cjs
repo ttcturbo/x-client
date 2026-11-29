@@ -88,6 +88,10 @@ async function checkModuleInner(spec, exe) {
   const server = spec.mock ? await startMockServer(spec.mock) : null;
   const host = server?.base || '';
   if (server) process.env.XCLIENT_MODRINTH_API = host;
+  // Fresh Node modules per case file, like the fresh Rust process: otherwise a module loaded by
+  // an earlier file keeps that file's state and API host (a closed mock server).
+  const electronDir = path.join(ROOT, 'electron') + path.sep;
+  for (const k of Object.keys(require.cache)) if (k.startsWith(electronDir)) delete require.cache[k];
   const mod = require(path.join(ROOT, 'electron', spec.module));
   const rng = makeRng(seed);
   const cases = spec.cases(rng, count);
@@ -114,6 +118,11 @@ async function checkModuleInner(spec, exe) {
   }
   const nodeLog = server ? server.log.splice(0) : [];
   const rustResults = await runRust(exe, rustCalls);
+  // coverage.cjs reads these for modules that need the mock server (it can't run them itself).
+  if (process.env.PARITY_DUMP) {
+    fs.mkdirSync(process.env.PARITY_DUMP, { recursive: true });
+    fs.writeFileSync(path.join(process.env.PARITY_DUMP, `${spec.name}.json`), JSON.stringify({ cases, results: nodeResults }));
+  }
   const rustLog = server ? server.log.splice(0) : [];
   if (server) await server.close();
 
@@ -167,8 +176,12 @@ async function main() {
     for (const x of r.failures.slice(0, 6)) {
       console.log(`  #${x.i} ${x.c.fn}`);
       console.log(`    args: ${JSON.stringify(x.c.args).slice(0, 300)}`);
-      console.log(`    node: ${x.node.slice(0, 300)}`);
-      console.log(`    rust: ${x.rust.slice(0, 300)}`);
+      // Around the first difference, so long results show what actually differs.
+      let at = 0;
+      while (at < x.node.length && x.node[at] === x.rust[at]) at++;
+      const from = Math.max(0, at - 120);
+      console.log(`    node: ${from ? '…' : ''}${x.node.slice(from, at + 200)}`);
+      console.log(`    rust: ${from ? '…' : ''}${x.rust.slice(from, at + 200)}`);
       if (x.fsNode !== x.fsRust) {
         console.log(`    files node: ${x.fsNode.slice(0, 300)}`);
         console.log(`    files rust: ${x.fsRust.slice(0, 300)}`);

@@ -3,6 +3,8 @@ const path = require('path');
 const { requestJson, downloadFile, isModrinthOffline } = require('./httpGet.cjs');
 
 const UA = 'X-Client/1.0 (mod downloader)';
+// The parity harness points this at a local fake Modrinth.
+const API = `${process.env.XCLIENT_MODRINTH_API || 'https://api.modrinth.com'}/v2`;
 
 /** Process-lifetime cache: projectId|mc|loader|kind → resolved version metadata */
 const versionResolveCache = new Map();
@@ -42,7 +44,7 @@ async function requiredDepProjectIds(version) {
     if (!projectId && d.version_id) {
       try {
         const ver = await requestJson(
-          `https://api.modrinth.com/v2/version/${encodeURIComponent(d.version_id)}`,
+          `${API}/version/${encodeURIComponent(d.version_id)}`,
           { headers: { 'User-Agent': UA } },
         );
         projectId = ver?.project_id;
@@ -62,7 +64,7 @@ async function getProjectTitle(projectId) {
   if (projectTitleCache.has(projectId)) return projectTitleCache.get(projectId);
   try {
     const meta = await requestJson(
-      `https://api.modrinth.com/v2/project/${encodeURIComponent(projectId)}`,
+      `${API}/project/${encodeURIComponent(projectId)}`,
       { headers: { 'User-Agent': UA } },
     );
     const title = meta?.title || projectId;
@@ -108,7 +110,7 @@ async function resolveModrinthVersion(
     let versions;
     try {
       versions = await requestJson(
-        `https://api.modrinth.com/v2/project/${encodeURIComponent(id)}/version?${params}`,
+        `${API}/project/${encodeURIComponent(id)}/version?${params}`,
         { headers: { 'User-Agent': UA } },
       );
     } catch (err) {
@@ -531,7 +533,7 @@ async function resolveProjectByModId(modId) {
   for (const slug of candidates) {
     try {
       const meta = await requestJson(
-        `https://api.modrinth.com/v2/project/${encodeURIComponent(slug)}`,
+        `${API}/project/${encodeURIComponent(slug)}`,
         { headers: { 'User-Agent': UA } },
       );
       if (meta?.id) {
@@ -557,7 +559,7 @@ async function resolveProjectByModId(modId) {
       facets: JSON.stringify([['project_type:mod']]),
     });
     const search = await requestJson(
-      `https://api.modrinth.com/v2/search?${params}`,
+      `${API}/search?${params}`,
       { headers: { 'User-Agent': UA } },
     );
     const hits = Array.isArray(search?.hits) ? search.hits : [];

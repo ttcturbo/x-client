@@ -27,7 +27,7 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | `crates/xclient-app` | GPUI shell (proof of concept so far) |
 | `parity/run.cjs` | The harness: same calls to Node and Rust, compares everything |
 | `parity/cases/*.cjs` | Hand-picked edge cases + seeded random cases per module |
-| `parity/lib/mockServer.cjs` | Local server that stalls, cuts connections, loops redirects, fakes Modrinth |
+| `parity/lib/mockServer.cjs` | Local server that stalls, cuts connections, loops redirects, fakes Modrinth (versions, projects, search, hash lookups, jar downloads) |
 
 ## Status
 
@@ -49,6 +49,9 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | totemTexture | ✅ done | 5 seeds: classic/slim/legacy skins, sprites, big pictures, broken files; shipped, missing and odd templates |
 | hudBridgeInject | ✅ done | 5 seeds of install scripts across MC versions/loaders, bundled/26.3/dev jars, newer/older/locked jars in mods; HUD JSON bridges on a fake clock |
 | modSanitize | ✅ done | 5 seeds (9000 cases): range/filename judges, fabric.mod.json reading incl. nested jars, whole mods folders sanitized; `cache-check.cjs` confirms each side reads the jar cache file the other wrote |
+| perfMods | ✅ done | 5 seeds: FPS Boost on/off over random mods folders (wrong-version, disabled, blocked, managed and modpack copies of each family) against a fake Modrinth with good, failing and dead builds and the offline cache |
+| modMigrate | ✅ done | 5 seeds: SHA-1 lookups (current/update/missing/unknown, loader and resource-pack splits, failed and dropped lookups; POST bodies identical), downloads with checksum checks, old-jar removal unless kept |
+| modDownload | ✅ done | 5 seeds: version picks, dependency trees (by version id, cycles, past the depth limit, missing), failed/dead downloads, placing without resurrecting disabled/blocked jars, retiring older copies, finding mods by Fabric id |
 | GPUI shell | 🟡 proof of concept | Window opens and draws; button calls the core over the network runtime (`--smoke`) |
 
 ### Bugs the harness found in the shipping Electron app (fixed in Node too)
@@ -76,6 +79,9 @@ odd things there (writes into `Object.prototype`); the Rust port starts a fresh 
 - `accentCssSnippet` (a JS string for Electron's renderer) becomes `accent_palette` (the values).
 - capeGallery: gallery titles must be strings (Node throws otherwise, only sometimes).
 - totemTexture's dev-only `makePreviewTransparent` (rewrites assets in the repo) isn't ported.
+- Transport errors are worded by each HTTP stack ("socket hang up", "connect ECONNREFUSED …" vs
+  reqwest's text), so only the fact that one happened is compared. Status, offline, checksum and
+  file errors are compared word for word.
 - Where Node logs a caught error's text ("Video mod skipped: …"), only the fact that it failed
   is compared; thrown errors are compared as "threw".
 
@@ -83,6 +89,13 @@ odd things there (writes into `Object.prototype`); the Rust port starts a fresh 
 
 `node rust/parity/coverage.cjs` counts which paths the random cases actually reach, so a PASS
 can't come from every case taking the boring branch.
+
+Each case file gets freshly loaded Node modules, like the fresh Rust process it is compared
+with. Before the fourth batch, a module loaded by an earlier file kept that file's state and its
+(closed) mock server address.
+
+Modules that need the mock server can't be run by it directly: `PARITY_DUMP=<dir> node
+rust/parity/run.cjs <module>` saves the Node results, and `coverage.cjs` then tallies those too.
 
 It earned its keep in the third batch: test paths had lost their separator (`$DIRmods`), so
 both sides were pointed at folders that didn't exist and agreed on "nothing there". The
@@ -93,7 +106,7 @@ coverage counts (no jar ever installed or disabled) showed it; `run.cjs` now ref
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next:** modMigrate, modDownload, perfMods, gameFont, discs, modpacks, servers (NBT:
+**Next:** gameFont, discs, modpacks, servers (NBT:
 `prismarine-nbt`), javaRuntime, performance, stallWatch, shaders, skindex, skinmcCapes,
 cosmetics, totem
 

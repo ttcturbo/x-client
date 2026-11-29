@@ -10,7 +10,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { downloadFile } = require('./httpGet.cjs');
 
-const API = 'https://api.modrinth.com/v2';
+// The parity harness points this at a local fake Modrinth.
+const API = `${process.env.XCLIENT_MODRINTH_API || 'https://api.modrinth.com'}/v2`;
 const UA = 'X-Client/1.0 (version switch)';
 
 function xclientDir(app) {

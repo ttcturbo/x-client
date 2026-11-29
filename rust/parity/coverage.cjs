@@ -83,4 +83,51 @@ run('hudBridgeInject', (_, r, b) => {
     for (const l of x?.logs || []) b(`hud: log ${l.replace(/·.*|Minecraft .*|: .*/, '').slice(0, 60)}`);
   }
 });
+/**
+ * Modules that talk to the mock server: tally the Node results run.cjs saved with
+ * PARITY_DUMP=<dir> (node rust/parity/run.cjs perfMods with that variable set, then this).
+ */
+function fromDump(name, inspect) {
+  const file = path.join(process.env.PARITY_DUMP || '', `${name}.json`);
+  if (!process.env.PARITY_DUMP || !fs.existsSync(file)) return bump(`${name}: no dump (set PARITY_DUMP and run run.cjs first)`);
+  const { cases, results } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  cases.forEach((c, i) => inspect(c.fn, results[i].ok, bump, c.args, results[i]));
+}
+const logKey = (l) => l.replace(/\d[\w.+-]*\.jar(\.disabled)?/gi, '<jar>').replace(/[\w.-]+\.jar(\.disabled)?/gi, '<jar>').replace(/\d[\d.]*/g, 'N').slice(0, 80);
+fromDump('perfMods', (fn, r, b) => {
+  if (!r || typeof r !== 'object') return;
+  if (r.error) b(`perfMods: ${fn} ${r.error}`);
+  const x = r.result;
+  if (x?.installed?.length) b(`perfMods: ${fn} installed something`);
+  if (x?.parked?.length) b(`perfMods: ${fn} parked jars`);
+  if (x?.managed?.length) b(`perfMods: ${fn} managed jars kept`);
+  if (x?.sodiumOk) b('perfMods: sodiumOk');
+  if (x?.kept) b('perfMods: fabric api kept');
+  for (const l of r.logs || []) b(`perfMods: log ${logKey(l)}`);
+});
+fromDump('modMigrate', (fn, r, b, args) => {
+  if (fn === 'check' && r) {
+    if (!r.ok) b(`modMigrate: check not ok${r.offline ? ` (offline: ${String(r.message).slice(0, 30)})` : ''}`);
+    for (const m of r.mods || []) b(`modMigrate: check ${m.kind} ${m.status}${m.fromVersion ? ' (by hash)' : ''}`);
+    if ((r.mods || []).some((m) => m.title === 'Sodium Pro' || m.title === 'Third')) b('modMigrate: check title from Modrinth');
+  }
+  if (fn === 'migrate' && r) {
+    if (r.error) b('modMigrate: migrate threw');
+    for (const u of r.result?.updated || []) b('modMigrate: migrate updated');
+    for (const f of r.result?.failed || []) b(`modMigrate: migrate failed: ${f.message.replace(/'.*'|\S+$/, '…').slice(0, 50)}`);
+  }
+});
+fromDump('modDownload', (fn, r, b) => {
+  if (!r || typeof r !== 'object' || !('logs' in r)) return;
+  if (r.error) b(`modDownload: ${fn} threw: ${r.error.slice(0, 40)}`);
+  const x = r.result;
+  if (x && typeof x === 'object') {
+    if ('ok' in x) b(`modDownload: ${fn} ok=${x.ok}${x.offline ? ' offline' : ''}${x.partial ? ' partial' : ''}${x.skipped ? ' skipped' : ''}`);
+    if (x.missingDeps?.length) b(`modDownload: ${fn} missingDeps`);
+    if (x.files?.length > 2) b(`modDownload: ${fn} 3+ files (deps)`);
+    if (x.downloaded > 0) b('modDownload: ensure installed deps');
+  }
+  if (typeof x === 'number' && x > 0) b('modDownload: placed jars');
+  for (const l of r.logs) b(`modDownload: log ${l.replace(/ · .*| [A-Z0-9]+:.*|\(.*\)|\S+$/, '').slice(0, 60)}`);
+});
 console.log(Object.entries(tally).sort().map(([k, v]) => `${String(v).padStart(5)}  ${k}`).join('\n'));

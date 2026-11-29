@@ -472,6 +472,25 @@ pub fn normalize_path(p: &str) -> String {
     out
 }
 
+/// Node's `path.win32.resolve(p)`: relative paths resolve against the working directory, and
+/// the result has no trailing separator (except a drive root).
+pub fn resolve(p: &str) -> String {
+    let p = p.replace('/', "\\");
+    let b = p.as_bytes();
+    let absolute = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\';
+    let full = if absolute {
+        p
+    } else {
+        let cwd = std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default();
+        if p.is_empty() { cwd } else { format!("{cwd}\\{p}") }
+    };
+    let mut out = normalize_path(&full);
+    if out.len() > 3 && out.ends_with('\\') {
+        out.pop();
+    }
+    out
+}
+
 /// `path.dirname(p)` for a normalized absolute Windows path.
 pub fn dirname(p: &str) -> String {
     let trimmed = p.trim_end_matches('\\');

@@ -10,6 +10,7 @@ indexmap = "2.14.2"
 libm = "0.2.16"
 regex = "1.13.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls"] }
+sha1 = "0.10"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "macros", "sync", "fs", "io-util"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

@@ -3,6 +3,7 @@
 //! original and compares the two answers.
 
 mod batch3;
+mod batch4;
 
 use serde_json::{Value, json};
 use std::io::Read;
@@ -69,6 +70,7 @@ fn call(name: &str, args: &[Value]) -> Result<Value, String> {
         name if name.starts_with("httpGet.") || name.starts_with("modrinthJar.") => {
             return net_call(name, args).map_err(|e| net_error_class(&e));
         }
+        name if batch4::handles(name) => return batch4::call(name, args),
         other => return batch3::call(other, args),
     })
 }
