@@ -236,6 +236,8 @@ async function checkModuleInner(spec, exe) {
     if (nodeLog[i] !== rustLog[i]) logDiff.push({ i, node: nodeLog[i], rust: rustLog[i] });
   }
 
+  // PARITY_FAILS=<file>: every failing case in full, for diffing.
+  if (process.env.PARITY_FAILS) fs.writeFileSync(process.env.PARITY_FAILS, JSON.stringify(failures.map((x) => ({ i: x.i, node: x.node, rust: x.rust, fsNode: x.fsNode, fsRust: x.fsRust }))));
   if (!failures.length && !logDiff.length) fs.rmSync(tmp, { recursive: true, force: true });
   return { name: spec.name, total: cases.length, failures, logDiff, requests: nodeLog.length, tmp };
 }

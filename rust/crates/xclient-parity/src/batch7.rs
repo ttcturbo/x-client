@@ -1120,7 +1120,7 @@ fn take_fake_java_runs(opts: &Value) -> Value {
 }
 
 /// gameSession: the recorded outside world.
-struct SessionWorld {
+pub(crate) struct SessionWorld {
     world: Value,
     events: Arc<Mutex<Vec<Value>>>,
     alive: Mutex<std::collections::HashMap<u32, i64>>,
@@ -1223,6 +1223,18 @@ impl xclient_core::game_session::Host for SessionWorld {
     fn send(&self, channel: &str, payload: Value) {
         self.push(json!(["send", channel, payload]));
     }
+}
+
+/// gameSession's recorded outside world, also used by gameLaunch.
+pub(crate) fn session_world(world: Value, events: Arc<Mutex<Vec<Value>>>) -> Arc<SessionWorld> {
+    let alive = world
+        .get("alive")
+        .and_then(Value::as_object)
+        .map(|m| m.iter().map(|(k, v)| (k.parse().unwrap_or(0), v.as_i64().unwrap_or(0))).collect())
+        .unwrap_or_default();
+    let queue = |k: &str| world.get(k).and_then(Value::as_array).cloned().unwrap_or_default().into_iter().collect();
+    let (find_java, find_pids) = (queue("findJava"), queue("findPids"));
+    Arc::new(SessionWorld { world, events, alive: Mutex::new(alive), find_java: Mutex::new(find_java), find_pids: Mutex::new(find_pids) })
 }
 
 /// gameSession: `[dir, steps, world]` on a test clock: app data `<dir>\appdata`, game folder

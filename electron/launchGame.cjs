@@ -2424,7 +2424,14 @@ function normalizeMemory(value, fallback) {
   return fallback;
 }
 
+// Parity harness only: stand-ins for the launch's own steps (empty in the app).
+const testLaunchSteps = {};
+function launchSteps() {
+  return { syncLibraryFiles, findJava, javaMajorVersion, ensureFabricProfile, findOfficialMinecraftLauncher, ...testLaunchSteps };
+}
+
 async function launchXClientGame(app, payload = {}) {
+  const { syncLibraryFiles, findJava, javaMajorVersion, ensureFabricProfile, findOfficialMinecraftLauncher } = launchSteps();
   const {
     mcVersion: profileMcVersion = '1.21.1',
     loader = 'fabric',
@@ -3743,6 +3750,7 @@ module.exports.__test = {
   guessJavaMajorFromPath, javaMajorVersion, collectJavaCandidates, findLocalFabricProfile, ensureFabricProfile, findOfficialMinecraftLauncher,
 };
 // Parity harness only: the game-session state machine and a way to set the launch's state.
+module.exports.__test.launchSteps = testLaunchSteps;
 module.exports.__test.session = {
   trackProcess, trackOfficialLauncherFallback, handleGameExit, formatPlaytimeShort, normalizeMemory, waitForLeftoverMinecraft,
   mainModsBusy, broadcastGames, applyGameBoost, boostGameWhenLoaded, secondHeap, runHookCommand,

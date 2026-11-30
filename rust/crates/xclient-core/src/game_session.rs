@@ -445,6 +445,11 @@ pub fn track_process(pid: u32, game_dir: Option<&str>) -> u32 {
     pid
 }
 
+/// A game started after its launch was cancelled, held only so `close_game` can close it.
+pub fn set_active_pid(pid: u32) {
+    st().active = ActiveGame { pid: Some(pid), pending_launcher: false, launcher_pid: None };
+}
+
 /// The tracked game's process ended (its exit / close event).
 pub fn on_process_end(tracked_pid: u32, code: Option<i64>, game_dir: Option<&str>) {
     let current = st().active.pid;
@@ -494,6 +499,20 @@ pub fn run_deferred() {
             d.remove(0)
         };
         crate::http::runtime().block_on(next);
+    }
+}
+
+/// `run_deferred` from inside async code (the launch flow under a test clock).
+pub async fn drain_deferred() {
+    loop {
+        let next = {
+            let mut d = DEFERRED.lock().unwrap();
+            if d.is_empty() {
+                break;
+            }
+            d.remove(0)
+        };
+        next.await;
     }
 }
 
