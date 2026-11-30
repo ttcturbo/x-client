@@ -14,6 +14,8 @@ const crypto = require('crypto');
 
 const API_BASE = process.env.XCLIENT_CAPE_API || 'https://exorcism.site/xclient';
 const MOJANG_CERTS = 'https://api.minecraftservices.com/player/certificates';
+// Parity harness only: XCLIENT_HOST_PROXY sends fixed hosts to its fake server.
+const via = (url) => (process.env.XCLIENT_HOST_PROXY ? url.replace(/^https:\/\//,`${process.env.XCLIENT_HOST_PROXY}/`) : url);
 
 function statePath(app) {
   return path.join(app.getPath('appData'), '.xclient', 'cape-review.json');
@@ -76,7 +78,7 @@ async function playerCertificate(auth) {
   if (certCache && certCache.uuid === auth.uuid && Date.parse(certCache.cert.expiresAt) - Date.now() > 10 * 60 * 1000) {
     return certCache.cert;
   }
-  const res = await fetch(MOJANG_CERTS, { method: 'POST', headers: { Authorization: `Bearer ${auth.access_token}`, 'Content-Length': '0' } });
+  const res = await fetch(via(MOJANG_CERTS), { method: 'POST', headers: { Authorization: `Bearer ${auth.access_token}`, 'Content-Length': '0' } });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.keyPair?.privateKey || !data?.keyPair?.publicKey || !data?.publicKeySignatureV2) {
     throw new Error(`Minecraft could not confirm your account (${res.status}). Sign in again and retry.`);

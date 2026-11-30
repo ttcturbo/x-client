@@ -27,7 +27,7 @@ function startMockServer(modrinth = {}) {
     const p = url.pathname;
     const isApi = p.startsWith('/json/') || p.startsWith('/v2/');
     const post = req.method === 'POST' ? ` POST type=${req.headers['content-type']} body=${body}` : '';
-    log.push(`${p}${url.search} ua=${req.headers['user-agent']}${isApi ? ` accept=${req.headers.accept} x=${req.headers['x-test'] || ''}` : ''}${post}`);
+    log.push(`${p}${url.search} ua=${req.headers['user-agent']}${isApi ? ` accept=${req.headers.accept} x=${req.headers['x-test'] || ''}` : ''}${post}${req.headers.authorization ? ` auth=${req.headers.authorization}` : ''}`);
     const parts = p.split('/').filter(Boolean);
     const json = (status, text) => {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text) });

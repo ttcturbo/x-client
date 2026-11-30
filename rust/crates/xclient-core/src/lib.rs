@@ -4,6 +4,7 @@
 pub mod appearance;
 pub mod cape_gallery;
 pub mod cape_provider;
+pub mod cape_review;
 pub mod clock;
 pub mod cosmetics;
 pub mod discs;

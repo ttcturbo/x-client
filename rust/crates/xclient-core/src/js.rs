@@ -823,3 +823,123 @@ mod tests {
         assert!(!regex("[a-f]", true).is_match("_"));
     }
 }
+
+/// `Date.parse(s)` for the ISO forms V8 reads (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`, optionally
+/// `THH:mm`, `:ss`, `.fraction`, `Z` or `±HH:mm`; `t`, `z` and a space also work). Dates alone are
+/// UTC, date-times without a zone local time. Anything else is NaN here, though V8's legacy
+/// parser reads some more ("Nov 30 2026"): see PORT.md.
+pub fn date_parse(s: &str) -> f64 {
+    date_parse_iso(s.as_bytes()).unwrap_or(f64::NAN)
+}
+
+fn date_parse_iso(b: &[u8]) -> Option<f64> {
+    let mut i = 0;
+    let digits = |i: &mut usize, n: usize| -> Option<i64> {
+        let part = b.get(*i..*i + n)?;
+        if !part.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        *i += n;
+        Some(part.iter().fold(0i64, |acc, d| acc * 10 + i64::from(d - b'0')))
+    };
+    let year = match b.first()? {
+        b'+' | b'-' => {
+            let neg = b[0] == b'-';
+            i = 1;
+            let y = digits(&mut i, 6)?;
+            if neg && y == 0 {
+                return None;
+            }
+            if neg { -y } else { y }
+        }
+        _ => digits(&mut i, 4)?,
+    };
+    let (mut month, mut day) = (1, 1);
+    if b.get(i) == Some(&b'-') {
+        i += 1;
+        month = digits(&mut i, 2)?;
+        if b.get(i) == Some(&b'-') {
+            i += 1;
+            day = digits(&mut i, 2)?;
+        }
+    }
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let (mut hour, mut minute, mut second, mut ms) = (0, 0, 0, 0);
+    let mut offset_min: Option<i64> = Some(0);
+    if i < b.len() {
+        if !matches!(b[i], b'T' | b't' | b' ') {
+            return None;
+        }
+        i += 1;
+        hour = digits(&mut i, 2)?;
+        if b.get(i) != Some(&b':') {
+            return None;
+        }
+        i += 1;
+        minute = digits(&mut i, 2)?;
+        if b.get(i) == Some(&b':') {
+            i += 1;
+            second = digits(&mut i, 2)?;
+            if b.get(i) == Some(&b'.') {
+                i += 1;
+                let start = i;
+                while b.get(i).is_some_and(u8::is_ascii_digit) {
+                    i += 1;
+                }
+                if i == start {
+                    return None;
+                }
+                let frac = &b[start..i.min(start + 3)];
+                ms = frac.iter().fold(0i64, |acc, d| acc * 10 + i64::from(d - b'0')) * 10i64.pow(3 - frac.len() as u32);
+            }
+        }
+        offset_min = match b.get(i) {
+            None => None,
+            Some(b'Z' | b'z') => {
+                i += 1;
+                Some(0)
+            }
+            Some(&sign @ (b'+' | b'-')) => {
+                i += 1;
+                let h = digits(&mut i, 2)?;
+                if b.get(i) != Some(&b':') {
+                    return None;
+                }
+                i += 1;
+                let m = digits(&mut i, 2)?;
+                if h > 23 || m > 59 {
+                    return None;
+                }
+                Some(if sign == b'-' { -(h * 60 + m) } else { h * 60 + m })
+            }
+            _ => return None,
+        };
+        if i != b.len() {
+            return None;
+        }
+        let midnight = hour == 24 && minute == 0 && second == 0 && ms == 0;
+        if !(hour < 24 || midnight) || minute > 59 || second > 59 {
+            return None;
+        }
+    }
+    // Days from 1970-01-01 to the 1st of the month, then the day (overflow rolls over, as V8's
+    // MakeDay does: 2026-02-30 is March 2nd).
+    let (y, m) = if month <= 2 { (year - 1, month + 9) } else { (year, month - 3) };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * m + 2) / 5;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468 + day - 1;
+    let local = ((days * 24 + hour) * 60 + minute) * 60_000 + second * 1000 + ms;
+    let utc = match offset_min {
+        Some(off) => local - off * 60_000,
+        None => {
+            use chrono::TimeZone;
+            let naive = chrono::DateTime::from_timestamp_millis(local)?.naive_utc();
+            chrono::Local.from_local_datetime(&naive).earliest()?.timestamp_millis()
+        }
+    };
+    Some(utc as f64)
+}

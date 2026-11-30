@@ -15,6 +15,7 @@ pub fn handles(name: &str) -> bool {
     name.starts_with("videoModBridge.") || name.starts_with("capeProviderInject.") || name.starts_with("screenshots.") || name.starts_with("discs.")
         || name.starts_with("profileShareHost.")
         || name.starts_with("libraryExport.")
+        || name.starts_with("capeReview.")
 }
 
 /// discs: `[dir, opts, modeUrl]`, app data in `<dir>\appdata`, home in `<dir>\home`, the
@@ -224,6 +225,9 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
     if name.starts_with("libraryExport.") {
         return library_export_call(name, args);
     }
+    if name.starts_with("capeReview.") {
+        return cape_review_call(name, args);
+    }
     if name.starts_with("screenshots.") {
         use xclient_core::screenshots as shots;
         let dir = js::or_empty(args.first());
@@ -316,4 +320,51 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
     bridge.stop();
     let file_left = std::path::Path::new(&js::path_join(&dir, r".xclient\video-bridge.json")).exists();
     Ok(json!({ "transcript": transcript, "bridgeFileLeft": file_left }))
+}
+
+/// capeReview: `[dir, modeUrl, steps, now?]`, app data in `<dir>\appdata`, a fresh module (no cached
+/// certificate) per case. Steps: { op: submit (png as hex, auth) | status | withdraw (auth) |
+/// state | template }; auth is getLaunchAuth's answer, "$undefined", or { "$throw": message }.
+fn cape_review_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::cape_review as cr;
+    if name != "capeReview.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    xclient_core::clock::set_test_now(Some(args.get(3).and_then(Value::as_f64).unwrap_or(1_760_000_000_000.0)));
+    let rt = http::runtime();
+    if let Some(url) = args.get(1).and_then(Value::as_str).filter(|u| u.contains("/mode/")) {
+        let _ = rt.block_on(http::get_json_following(url, &[]));
+    }
+    let proxy = std::env::var("XCLIENT_HOST_PROXY").unwrap_or_default();
+    // SAFETY: the parity exe runs one call at a time; nothing else reads the environment now.
+    unsafe { std::env::set_var("XCLIENT_CAPE_API", format!("{proxy}/exorcism.site/xclient")) };
+    cr::reset_cert_cache();
+    let app_data = js::path_join(&js::or_empty(args.first()), "appdata");
+    let steps = args.get(2).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for step in steps {
+        let answer = step.get("auth").cloned();
+        let auth = async move || -> Result<Value, String> {
+            match answer {
+                Some(Value::Object(m)) if m.contains_key("$throw") => Err(js::to_string(&m["$throw"])),
+                Some(Value::String(s)) if s == "$undefined" => Ok(Value::Null),
+                Some(v) => Ok(v),
+                None => Ok(Value::Null),
+            }
+        };
+        let r = match step.get("op").and_then(Value::as_str).unwrap_or("") {
+            "submit" => {
+                let hex = js::or_empty(step.get("png"));
+                let png: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap_or(0)).collect();
+                rt.block_on(cr::submit_for_review(&app_data, &png, auth))
+            }
+            "status" => rt.block_on(cr::refresh_status(&app_data)),
+            "withdraw" => rt.block_on(cr::withdraw(&app_data, auth)),
+            "state" => cr::review_state(&app_data),
+            "template" => json!(cr::cape_provider_uri_template()),
+            other => return Err(format!("unknown op {other}")),
+        };
+        out.push(r);
+    }
+    Ok(Value::Array(out))
 }

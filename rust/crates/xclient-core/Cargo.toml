@@ -11,6 +11,7 @@ icu_collator = "2.4.0"
 indexmap = "2.14.2"
 libm = "0.2.16"
 regex = "1.13.2"
+rsa = { version = "0.9", features = ["sha2"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls"] }
 sha1 = "0.10"
 sha2 = "0.10"

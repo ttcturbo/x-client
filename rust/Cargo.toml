@@ -5,3 +5,9 @@ members = ["crates/*"]
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# RSA signing (capeReview) is very slow unoptimized; the parity exe is a debug build.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+[profile.dev.package.rsa]
+opt-level = 3

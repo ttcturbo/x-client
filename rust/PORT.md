@@ -65,6 +65,7 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | discs | ✅ done | 5 seeds (305 cases each): Music Discs page state, songs from files and from YouTube (a fake yt-dlp whose URL picks private / removed / age-restricted / no audio / long; yt-dlp found in tools/, downloaded from a fake GitHub, or a corrupt download), jukebox (mono) vs ears (stereo) re-encodes through the bundled ffmpeg, re-encoding old tracks and fetching missing YouTube titles at launch, volumes, previews, clearing, the resource pack + per-world datapack (disc lengths and icons from client jars in versions/ or a Fabric dev setup), hand-edited discs.json (arrays where objects belong, strings as entries). A planted bug (jukebox encoded stereo) fails 29 cases |
 | profileShareHost | ✅ done | 5 seeds (403 cases, 1150–1270 identical requests each): publishing to a fake paste.rs and pastes.dev (ids as text, links, Location headers, JSON key/id of every type, `null`, redirects followed / looping / without Location, resets, BOMs, broken UTF-8) and fetching a share back (texts that are or aren't X Client profiles by `JSON.parse`'s rules: duplicate keys, lone surrogates, 20 000-deep arrays). Planted bugs (profile truthiness, the `null` fallback) fail 29 cases |
 | libraryExport | ✅ done | 5 seeds (284 cases): zipping the mods / resource packs library for export (stubbed save dialog: cancelled, no extension, `.ZIP`, missing parent folders, a read-only zip to replace, a folder in the way, a file in the way) or sharing (temp folder), over libraries with dot files, temp names, X Client's own jars, Unicode and case-sorted names, nested and empty folders, read-only files and file times from 1970 to 2108. Zips compare header by header (order, flags, method, DOS time, CRC, sizes, attributes, data); only the deflate bytes differ. Planted bugs (no sort; read-only ignored) fail 28 and 49 cases. The dialog, clipboard and Explorer stay with the app as callbacks |
+| capeReview | ✅ done | 5 seeds (1064 cases, 5330–5600 identical requests each, Authorization headers included): scripts of submit / status / withdraw / state against a fake exorcism.site and a fake Mojang certificate service, each answering in every shape (serverIds that pass the regex only through `String()`, messages of every JSON type, redirects, resets, BOMs, 307s that keep the POST). Keys in every PEM form OpenSSL takes or refuses, certificate expiry strings around the 10-minute cache edge (ISO forms, local times, a clock between UTC and local midnight), every sign-in answer (stubbed: auth isn't ported), and saved state in every shape (earlier submissions, odd JSON values, integer keys, broken files, folders and files in the way). Planted bugs (cache edge, revoked resubmit, PEM trimming, date-only as local, local as UTC) all fail |
 | videoModBridge | ✅ done | 5 seeds of scripted fake-mod sessions over a real socket: handshake (right/wrong token), JSON / raw / oversized packets, a new game replacing the old connection, messages and frames (full, dirty rects, clamped and out-of-range) with the server's events. Frame skipping when the mod is 8 MB behind isn't covered |
 | capeProviderInject | ✅ done | 5 seeds: Cape Provider's config.json over existing configs of every shape, installing Cape Provider + Fabric API against a fake Modrinth (existing/disabled jars, 1.21.x fallbacks, missing builds) |
 | screenshots (list) | ✅ done | 5 seeds: the gallery list (Minecraft-named shots dated in local time incl. a DST gap and overlap in Pacific time, rolled-over fields, other images by mtime) and resolving a picked name. Serving, opening and watching are app work |
@@ -168,6 +169,13 @@ odd things there (writes into `Object.prototype`); the Rust port starts a fresh 
 - libraryExport: adm-zip fills its error templates in place, so "There is a file in the way"
   names the first blocked path for the rest of the process; the port does the same. Cases use
   it once per run, since other modules share Node's copy of adm-zip.
+- capeReview: `Date.parse` is ported for the ISO forms V8 reads (what Mojang sends); strings only
+  V8's legacy parser reads ("Nov 30 2026", "123") are NaN in the port, so the certificate is
+  fetched again instead of reused. Keys: RSA in PEM, as Mojang sends; an EC key, an encrypted
+  PEM or key options given as an object are an error in the port (Node would sign). The saved
+  state and server answers are read with serde_json, so lone surrogates, nesting past 128 and
+  numbers past 1e308 make them unreadable (Node reads them); the state spreads a string by
+  characters, not UTF-16 units. Sign-in is a callback until auth is ported.
 - totemTexture's dev-only `makePreviewTransparent` (rewrites assets in the repo) isn't ported.
 - Transport errors are worded by each HTTP stack ("socket hang up", "connect ECONNREFUSED …" vs
   reqwest's text), so only the fact that one happened is compared. Status, offline, checksum and
@@ -213,6 +221,12 @@ discs' first run downloaded the real yt-dlp from GitHub on the Node side (discs.
 profileShareHost's first pass found undici's `text()` drops up to two leading BOMs (one itself,
 one in its TextDecoder), not one; a three-BOM case and a half-BOM case now pin it down.
 
+capeReview's first pass differed only in a file-in-the-way message: recursive `mkdir` says
+EEXIST when the folder itself is a file and ENOTDIR when a parent is. A planted bug that read
+dates without a time as local time passed at first: no expiry sat between UTC and local
+midnight at the fixed clock. Cases now move the clock there (this machine is UTC−7 in
+October; on a UTC machine the two can't be told apart).
+
 libraryExport's first run differed only in the date in the default file name: `new Date()`
 ignores the frozen `Date.now`, so that case file freezes the constructor too. A planted bug that
 dropped the 2107 year wrap passed, rightly: shifting the date into 16 bits drops the same bits.
@@ -225,9 +239,8 @@ that write text as given.
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next:** capeReview (cape submissions to exorcism.site and Mojang's player certificates,
-against a mock; sign-in stubbed), then capeSync (Supabase sync, same way). skins needs auth's
-tokens, so it waits for auth.
+**Next:** capeSync (Supabase sync, against a mock the same way; sign-in stubbed). skins needs
+auth's tokens, so it waits for auth.
 
 **Checked with you there:** discordPresence. A test would register a protocol handler in the
 Windows registry (`discord-rpc`'s `register`) and talk to `discord-ipc-0`, which is the real
@@ -249,7 +262,7 @@ the foreground window, process tree and window bounds on the same machine.
 - discs/totem: `ffmpeg-static` → keep shipping ffmpeg.exe and call it
 
 **Last:** launchGame, gameCommands, recording, videoOverlay, modMenu, capeSync,
-capeReview, skins, appUpdate, then main.cjs → the GPUI app and the React
+skins, appUpdate, then main.cjs → the GPUI app and the React
 views rebuilt as GPUI views, one screen at a time.
 
 **Not ported:** preload.cjs, overlayPreload.cjs, videoOverlayPreload.cjs. They only bridge
