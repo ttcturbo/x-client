@@ -89,12 +89,8 @@ fn iso_now() -> String {
 pub fn append_log(text: Option<&Value>, level: Option<&str>) {
     let Some(text) = text.filter(|v| !v.is_null()) else { return };
     let raw = redact_secrets(&js::to_string(text)).replace("\r\n", "\n").replace('\r', "\n");
-    if raw.contains("Sound engine started") {
-        let f = ON_LOADED.lock().unwrap().clone();
-        if let Some(f) = f {
-            f();
-        }
-    }
+    // Node runs the boost with setImmediate: after these lines are logged.
+    let loaded = raw.contains("Sound engine started");
     let chunks: Vec<&str> = raw.split('\n').collect();
     for (i, line) in chunks.iter().enumerate() {
         // Empty lines stay only mid-chunk (a blank line inside the output).
@@ -120,6 +116,12 @@ pub fn append_log(text: Option<&Value>, level: Option<&str>) {
             let _ = f.write_all(format!("{line}\n").as_bytes());
         }
         send("game-log", entry);
+    }
+    if loaded {
+        let f = ON_LOADED.lock().unwrap().clone();
+        if let Some(f) = f {
+            f();
+        }
     }
 }
 

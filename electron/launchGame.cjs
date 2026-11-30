@@ -3742,3 +3742,30 @@ module.exports.__test = {
   findDiskJarsForItem, selectedResourcePacks, loadManagedManifest, isProtectedGameMod,
   guessJavaMajorFromPath, javaMajorVersion, collectJavaCandidates, findLocalFabricProfile, ensureFabricProfile, findOfficialMinecraftLauncher,
 };
+// Parity harness only: the game-session state machine and a way to set the launch's state.
+module.exports.__test.session = {
+  trackProcess, trackOfficialLauncherFallback, handleGameExit, formatPlaytimeShort, normalizeMemory, waitForLeftoverMinecraft,
+  mainModsBusy, broadcastGames, applyGameBoost, boostGameWhenLoaded, secondHeap, runHookCommand,
+  set(o) {
+    if ('app' in o) lastApp = o.app;
+    if ('profileId' in o) launchProfileId = o.profileId;
+    if ('presenceUuid' in o) lastPresenceUuid = o.presenceUuid;
+    if ('mainAccount' in o) mainAccount = o.mainAccount;
+    if ('gameDir' in o) lastGameDir = o.gameDir;
+    if ('setup' in o) lastLaunchSetup = o.setup;
+    if ('postExitHook' in o) pendingPostExitHook = o.postExitHook;
+    if ('startedAt' in o) launchStartedAt = o.startedAt;
+  },
+  // What launchSecondInstance does once a second game is running, and when it ends.
+  addSecond(pid, g) {
+    secondGames.set(pid, g);
+    watchSecondGames();
+    broadcastGames();
+  },
+  secondEnd(pid, code, tag) {
+    if (!secondGames.has(pid)) return;
+    secondGames.delete(pid);
+    appendLog(`${tag} Closed${code ? ` (code ${code})` : ''}`, code ? 'warn' : 'info');
+    broadcastGames();
+  },
+};

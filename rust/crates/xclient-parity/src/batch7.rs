@@ -25,6 +25,7 @@ pub fn handles(name: &str) -> bool {
         || name.starts_with("librarySync.")
         || name.starts_with("javaEnv.")
         || name.starts_with("mclc.")
+        || name.starts_with("gameSession.")
 }
 
 /// discs: `[dir, opts, modeUrl]`, app data in `<dir>\appdata`, home in `<dir>\home`, the
@@ -263,6 +264,9 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
     }
     if name.starts_with("mclc.") {
         return mclc_call(name, args);
+    }
+    if name.starts_with("gameSession.") {
+        return game_session_call(name, args);
     }
     if name.starts_with("screenshots.") {
         use xclient_core::screenshots as shots;
@@ -1113,4 +1117,269 @@ fn take_fake_java_runs(opts: &Value) -> Value {
         let _ = std::fs::remove_file(&f);
     }
     Value::Array(runs)
+}
+
+/// gameSession: the recorded outside world.
+struct SessionWorld {
+    world: Value,
+    events: Arc<Mutex<Vec<Value>>>,
+    alive: Mutex<std::collections::HashMap<u32, i64>>,
+    find_java: Mutex<std::collections::VecDeque<Value>>,
+    find_pids: Mutex<std::collections::VecDeque<Value>>,
+}
+
+impl SessionWorld {
+    fn push(&self, e: Value) {
+        self.events.lock().unwrap().push(e);
+    }
+}
+
+impl xclient_core::game_session::Host for SessionWorld {
+    fn is_alive(&self, pid: u32) -> bool {
+        self.push(json!(["alive", pid]));
+        let mut a = self.alive.lock().unwrap();
+        match a.get(&pid).copied() {
+            Some(-1) => true,
+            Some(n) if n > 0 => {
+                a.insert(pid, n - 1);
+                true
+            }
+            _ => false,
+        }
+    }
+    fn kill_tree(&self, pid: u32) -> Result<(), String> {
+        self.push(json!(["kill", pid]));
+        Ok(())
+    }
+    fn find_java_pid(&self, _dir: &str, launcher: Option<u32>) -> xclient_core::game_session::BoxFuture<Option<u32>> {
+        self.push(json!(["findJava", launcher]));
+        let v = self.find_java.lock().unwrap().pop_front().and_then(|v| v.as_u64()).map(|p| p as u32);
+        Box::pin(async move { v.filter(|p| *p > 0) })
+    }
+    fn find_game_pids(&self, _dir: &str) -> xclient_core::game_session::BoxFuture<Vec<u32>> {
+        self.push(json!(["findPids"]));
+        let v: Vec<u32> = self
+            .find_pids
+            .lock()
+            .unwrap()
+            .pop_front()
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|p| p.as_u64())
+            .map(|p| p as u32)
+            .filter(|p| *p > 0)
+            .collect();
+        Box::pin(async move { v })
+    }
+    fn run_hook(&self, command: &str) -> Result<(), String> {
+        self.push(json!(["hook", command]));
+        Ok(())
+    }
+    fn boost_game_priority(&self, pid: u32) -> Option<String> {
+        self.push(json!(["boost", pid]));
+        self.world.get("boost").and_then(Value::as_str).map(String::from)
+    }
+    fn pin_launcher_to_quiet_cores(&self) -> xclient_core::game_session::BoxFuture<Option<Vec<u32>>> {
+        self.push(json!(["pin"]));
+        let cores = self.world.get("pin").and_then(Value::as_array).map(|a| a.iter().filter_map(|c| c.as_u64()).map(|c| c as u32).collect());
+        Box::pin(async move { cores })
+    }
+    fn idle_launcher_priority(&self) {
+        self.push(json!(["idle"]));
+    }
+    fn minimize_launcher_if_boosted(&self) -> Result<bool, String> {
+        let m = js::truthy(self.world.get("minimize"));
+        if m {
+            self.push(json!(["minimize"]));
+        }
+        Ok(m)
+    }
+    fn keep_launcher_open(&self) {
+        self.push(json!(["keepOpen"]));
+    }
+    fn restore_launcher(&self) {
+        self.push(json!(["restorePriority"]));
+        self.push(json!(["restoreWindows"]));
+    }
+    fn unpin_launcher(&self) {
+        self.push(json!(["unpin"]));
+    }
+    fn presence_start(&self, uuid: &str) {
+        self.push(json!(["presenceStart", uuid]));
+    }
+    fn presence_stop(&self, uuid: &str) {
+        self.push(json!(["presenceStop", uuid]));
+    }
+    fn mod_menu_started(&self) {
+        self.push(json!(["modMenuStarted"]));
+    }
+    fn mod_menu_closed(&self) {
+        self.push(json!(["modMenuClosed"]));
+    }
+    fn discord_in_game(&self, in_game: bool) {
+        self.push(json!(["discord", in_game]));
+    }
+    fn send(&self, channel: &str, payload: Value) {
+        self.push(json!(["send", channel, payload]));
+    }
+}
+
+/// gameSession: `[dir, steps, world]` on a test clock: app data `<dir>\appdata`, game folder
+/// `<dir>\game`. Each step answers `[result, events]`.
+fn game_session_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::game_session as gs;
+    if name != "gameSession.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    xclient_core::clock::set_test_now(Some(1_760_000_000_000.0));
+    let dir = js::or_empty(args.first());
+    let app_data = js::path_join(&dir, "appdata");
+    let game = js::path_join(&dir, "game");
+    let world = args.get(2).cloned().unwrap_or(json!({}));
+    let events: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let alive = world
+        .get("alive")
+        .and_then(Value::as_object)
+        .map(|m| m.iter().map(|(k, v)| (k.parse().unwrap_or(0), v.as_i64().unwrap_or(0))).collect())
+        .unwrap_or_default();
+    let queue = |k: &str| world.get(k).and_then(Value::as_array).cloned().unwrap_or_default().into_iter().collect();
+    let host = Arc::new(SessionWorld { world: world.clone(), events: events.clone(), alive: Mutex::new(alive), find_java: Mutex::new(queue("findJava")), find_pids: Mutex::new(queue("findPids")) });
+    gs::reset();
+    gs::set_host(host);
+    xclient_core::game_log::set_broadcast(None);
+    xclient_core::game_log::clear_logs();
+    xclient_core::game_log::set_on_game_loaded(None);
+    xclient_core::game_log::set_test_id_suffix(Some("i".into()));
+    let ev = events.clone();
+    xclient_core::game_log::set_broadcast(Some(Arc::new(move |ch: &str, p: Value| {
+        if ch == "game-log" {
+            ev.lock().unwrap().push(json!(["log", p["text"], p["level"]]));
+        }
+    })));
+    let rt = http::runtime();
+    let mut handled: std::collections::HashMap<u32, bool> = std::collections::HashMap::new();
+    let steps = args.get(1).and_then(Value::as_array).cloned().unwrap_or_default();
+    let pid_of = |s: &Value| s.get("pid").and_then(Value::as_u64).map(|p| p as u32);
+    let code_of = |s: &Value| s.get("code").and_then(Value::as_i64);
+    let empty = json!({});
+    let mut out = Vec::new();
+    for s in steps {
+        let r = match s.get("op").and_then(Value::as_str).unwrap_or("") {
+            "set" => {
+                let o = s.get("o").cloned().unwrap_or(json!({}));
+                if js::truthy(o.get("app")) {
+                    gs::set_app(&app_data);
+                }
+                if let Some(v) = o.get("profileId") {
+                    gs::set_profile_id(&js::to_string(v));
+                }
+                if let Some(v) = o.get("presenceUuid") {
+                    gs::set_presence_uuid(&js::to_string(v));
+                }
+                if let Some(v) = o.get("mainAccount") {
+                    gs::set_main_account(&js::or_empty(v.get("uuid")), &js::or_empty(v.get("name")));
+                }
+                if js::truthy(o.get("gameDir")) {
+                    gs::set_last_game_dir(&game);
+                }
+                if let Some(v) = o.get("setup") {
+                    gs::set_launch_setup(Some(v.clone()));
+                }
+                if let Some(v) = o.get("postExitHook") {
+                    gs::set_post_exit_hook(&js::to_string(v));
+                }
+                if let Some(v) = o.get("startedAt").and_then(Value::as_f64) {
+                    gs::set_launch_started_at(v);
+                }
+                Value::Null
+            }
+            "track" => {
+                let pid = pid_of(&s).unwrap_or(0);
+                handled.insert(pid, false);
+                json!(gs::track_process(pid, Some(&game)))
+            }
+            "exit" => {
+                let pid = pid_of(&s).unwrap_or(0);
+                if handled.get(&pid) == Some(&false) {
+                    handled.insert(pid, true);
+                    gs::on_process_end(pid, code_of(&s), Some(&game));
+                }
+                Value::Null
+            }
+            "official" => {
+                gs::track_official_launcher_fallback(s.get("launcherPid").and_then(Value::as_u64).map(|p| p as u32), Some(&game));
+                Value::Null
+            }
+            "running" => json!(gs::is_game_running()),
+            "pid" => json!(gs::get_game_pid()),
+            "close" => gs::close_game(),
+            "cancel" => gs::cancel_launch(),
+            "finalize" => json!(gs::finalize_playtime()),
+            "gameExit" => {
+                gs::handle_game_exit(code_of(&s), js::truthy(s.get("useDir")).then_some(game.as_str()));
+                Value::Null
+            }
+            "tick" => {
+                gs::watch_tick();
+                gs::second_watch_tick();
+                Value::Null
+            }
+            "fireBoost" => {
+                gs::apply_game_boost();
+                Value::Null
+            }
+            "log" => {
+                xclient_core::game_log::append_log(s.get("text"), None);
+                Value::Null
+            }
+            "leftover" => json!(rt.block_on(gs::wait_for_leftover_minecraft(&game))),
+            "busy" => json!(gs::main_mods_busy()),
+            "games" => gs::list_games(),
+            "seconds" => gs::list_second_games(),
+            "addSecond" => {
+                let g = s.get("g").cloned().unwrap_or(json!({}));
+                gs::register_second_game(
+                    pid_of(&s).unwrap_or(0),
+                    gs::SecondGame { name: js::or_empty(g.get("name")), uuid: js::or_empty(g.get("uuid")), payload: None, uses_main_mods: js::truthy(g.get("usesMainMods")) },
+                );
+                Value::Null
+            }
+            "secondEnd" => {
+                gs::on_second_end(pid_of(&s).unwrap_or(0), code_of(&s), &js::or_empty(s.get("tag")));
+                Value::Null
+            }
+            "route" => json!(gs::route_launch(s.get("uuid"))),
+            "closeAccount" => gs::close_account_game(s.get("uuid")),
+            "adopt" => {
+                rt.block_on(gs::adopt_running_games(&app_data));
+                Value::Null
+            }
+            "prepare" => {
+                let mut setup = s.get("setup").cloned().unwrap_or(json!({}));
+                setup["gameDir"] = json!(game);
+                let ev = events.clone();
+                let log = move |l: String| ev.lock().unwrap().push(json!(["prep", l]));
+                gs::prepare_account_mods(&setup, &js::or_empty(s.get("uuid")), s.get("payload").unwrap_or(&empty), &app_data, &log).unwrap_or_else(|m| json!({ "threw": m }))
+            }
+            "heap" => gs::second_heap(s.get("setup").unwrap_or(&empty), world.get("freemem").and_then(Value::as_f64).unwrap_or(8.0 * 1024f64.powi(3))),
+            "pure" => {
+                let ms: Vec<String> = s.get("ms").and_then(Value::as_array).cloned().unwrap_or_default().iter().map(|m| gs::format_playtime_short(m.as_f64().unwrap_or(0.0))).collect();
+                let mem: Vec<String> = s.get("mem").and_then(Value::as_array).cloned().unwrap_or_default().iter().map(|m| gs::normalize_memory(Some(m), "FB")).collect();
+                json!({ "fmt": ms, "mem": mem })
+            }
+            "advance" => {
+                let ms = s.get("ms").and_then(Value::as_f64).unwrap_or(0.0);
+                xclient_core::clock::set_test_now(Some(xclient_core::clock::now_ms() + ms));
+                Value::Null
+            }
+            other => return Err(format!("unknown op {other}")),
+        };
+        gs::run_deferred();
+        out.push(json!([r, std::mem::take(&mut *events.lock().unwrap())]));
+    }
+    xclient_core::game_log::set_broadcast(None);
+    xclient_core::game_log::set_on_game_loaded(None);
+    xclient_core::game_log::clear_logs();
+    Ok(Value::Array(out))
 }

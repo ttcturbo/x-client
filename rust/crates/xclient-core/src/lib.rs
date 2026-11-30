@@ -14,6 +14,7 @@ pub mod elytra_bake;
 pub mod game_commands;
 pub mod game_font;
 pub mod game_log;
+pub mod game_session;
 pub mod http;
 pub mod hud_bridge;
 pub mod incompatible_mods;
