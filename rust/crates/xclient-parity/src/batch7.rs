@@ -24,6 +24,7 @@ pub fn handles(name: &str) -> bool {
         || name.starts_with("gameLog.")
         || name.starts_with("librarySync.")
         || name.starts_with("javaEnv.")
+        || name.starts_with("mclc.")
 }
 
 /// discs: `[dir, opts, modeUrl]`, app data in `<dir>\appdata`, home in `<dir>\home`, the
@@ -259,6 +260,9 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
     }
     if name.starts_with("javaEnv.") {
         return java_env_call(name, args);
+    }
+    if name.starts_with("mclc.") {
+        return mclc_call(name, args);
     }
     if name.starts_with("screenshots.") {
         use xclient_core::screenshots as shots;
@@ -1052,4 +1056,61 @@ fn java_env_call(name: &str, args: &[Value]) -> Result<Value, String> {
         }
     }
     Ok(Value::Array(out))
+}
+
+/// mclc: `[dir, modeUrl, opts]`: one launch with minecraft-launcher-core's options. Answers
+/// `{ debug, data, closes, started, downloaded }` once the fake Java has exited.
+fn mclc_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    if name != "mclc.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    let rt = http::runtime();
+    if let Some(url) = args.get(1).and_then(Value::as_str).filter(|u| u.contains("/mode/")) {
+        let _ = rt.block_on(http::get_json_following(url, &[]));
+    }
+    let opts = args.get(2).cloned().unwrap_or(json!({}));
+    let debug: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let data: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+    let closes: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let tx = Mutex::new(tx);
+    let (d, da, c) = (debug.clone(), data.clone(), closes.clone());
+    let emit: xclient_core::mclc::Emit = Arc::new(move |ev: &str, payload: Value| match ev {
+        "debug" => d.lock().unwrap().push(payload),
+        "data" => da.lock().unwrap().push_str(payload.as_str().unwrap_or("")),
+        "close" => {
+            c.lock().unwrap().push(payload);
+            let _ = tx.lock().unwrap().send(());
+        }
+        _ => {}
+    });
+    let pid = rt.block_on(xclient_core::mclc::launch(&opts, emit));
+    if pid.is_some() || !closes.lock().unwrap().is_empty() {
+        let _ = rx.recv_timeout(Duration::from_secs(15));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let out = json!({
+        "debug": *debug.lock().unwrap(),
+        "data": *data.lock().unwrap(),
+        "closes": *closes.lock().unwrap(),
+        "started": pid.is_some(),
+        "downloaded": xclient_core::mclc::last_launch_downloaded(),
+        "runs": take_fake_java_runs(&opts),
+    });
+    xclient_core::game_log::clear_logs();
+    Ok(out)
+}
+
+/// The fake Java's launch records from the game's working folder, read and removed.
+fn take_fake_java_runs(opts: &Value) -> Value {
+    let cwd = opts.get("overrides").and_then(|o| o.get("cwd")).filter(|c| js::truthy(Some(c))).or(opts.get("root"));
+    let cwd = js::resolve(&js::or_empty(cwd));
+    let mut runs = vec![];
+    for n in 0.. {
+        let f = js::path_join(&cwd, &format!("fake-java-run-{n}.json"));
+        let Ok(text) = std::fs::read_to_string(&f) else { break };
+        runs.push(serde_json::from_str::<Value>(&text).unwrap_or(Value::Null));
+        let _ = std::fs::remove_file(&f);
+    }
+    Value::Array(runs)
 }

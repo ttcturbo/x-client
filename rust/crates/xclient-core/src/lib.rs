@@ -23,6 +23,7 @@ pub mod js_json;
 pub mod library_export;
 pub mod launch_env;
 pub mod launcher_store;
+pub mod mclc;
 pub mod library_sync;
 pub mod mod_download;
 pub mod mod_migrate;
