@@ -15,6 +15,11 @@ pub fn now_ms() -> f64 {
     }
 }
 
+/// Whether a test clock is set.
+pub fn is_test() -> bool {
+    TEST_NOW.load(Ordering::SeqCst) != 0
+}
+
 pub fn set_test_now(ms: Option<f64>) {
     TEST_NOW.store(ms.map_or(0, f64::to_bits), Ordering::SeqCst);
 }

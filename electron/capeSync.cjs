@@ -6,6 +6,8 @@ const http = require('http');
 /** Public cape CDN: other X Client players fetch these in-game via Cape Provider. */
 const SUPABASE_URL = 'https://mtljucgqbhnptxncxapl.supabase.co';
 const BUCKET = 'xclient-capes';
+// Parity harness only: XCLIENT_HOST_PROXY sends fixed hosts to its fake server.
+const via = (url) => (process.env.XCLIENT_HOST_PROXY ? url.replace(/^https:\/\//,`${process.env.XCLIENT_HOST_PROXY}/`) : url);
 
 function normalizeUuid(uuid) {
   return String(uuid || '')
@@ -219,7 +221,7 @@ async function heartbeatLegacyPresence(app, uuid) {
   const key = uploadKey(app);
   if (!objectKey || !key) return { ok: false, status: 0 };
   const body = PRESENCE_PNG;
-  const url = `${SUPABASE_URL}/storage/v1/object/${BUCKET}/${objectKey}`;
+  const url = via(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${objectKey}`);
   const headers = {
     apikey: key,
     Authorization: `Bearer ${key}`,
@@ -239,7 +241,7 @@ async function clearPresence(app, uuid) {
   const objectKey = presenceObjectKey(uuid);
   const key = uploadKey(app);
   if (!objectKey || !key) return { ok: false };
-  const url = `${SUPABASE_URL}/storage/v1/object/${BUCKET}/${objectKey}`;
+  const url = via(`${SUPABASE_URL}/storage/v1/object/${BUCKET}/${objectKey}`);
   const headers = {
     apikey: key,
     Authorization: `Bearer ${key}`,

@@ -343,6 +343,8 @@ pub fn regex(pattern: &str, ignore_case: bool) -> regex::Regex {
                     ('b', false) => out.push_str(r"(?-u:\b)"),
                     // JS `\w` (without the u flag) is ASCII only, even with `i`.
                     ('w', false) => out.push_str("[A-Za-z0-9_]"),
+                    // JS `D` is anything but an ASCII digit.
+                    ('D', false) => out.push_str("[^0-9]"),
                     ('w', true) => out.push_str("A-Za-z0-9_"),
                     ('W', false) => out.push_str("[^A-Za-z0-9_]"),
                     ('D' | 'S' | 'W' | 'b' | 'B', _) => panic!("\\{e} not supported by js::regex"),

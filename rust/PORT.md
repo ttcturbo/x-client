@@ -66,6 +66,14 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | profileShareHost | ✅ done | 5 seeds (403 cases, 1150–1270 identical requests each): publishing to a fake paste.rs and pastes.dev (ids as text, links, Location headers, JSON key/id of every type, `null`, redirects followed / looping / without Location, resets, BOMs, broken UTF-8) and fetching a share back (texts that are or aren't X Client profiles by `JSON.parse`'s rules: duplicate keys, lone surrogates, 20 000-deep arrays). Planted bugs (profile truthiness, the `null` fallback) fail 29 cases |
 | libraryExport | ✅ done | 5 seeds (284 cases): zipping the mods / resource packs library for export (stubbed save dialog: cancelled, no extension, `.ZIP`, missing parent folders, a read-only zip to replace, a folder in the way, a file in the way) or sharing (temp folder), over libraries with dot files, temp names, X Client's own jars, Unicode and case-sorted names, nested and empty folders, read-only files and file times from 1970 to 2108. Zips compare header by header (order, flags, method, DOS time, CRC, sizes, attributes, data); only the deflate bytes differ. Planted bugs (no sort; read-only ignored) fail 28 and 49 cases. The dialog, clipboard and Explorer stay with the app as callbacks |
 | capeReview | ✅ done | 5 seeds (1064 cases, 5330–5600 identical requests each, Authorization headers included): scripts of submit / status / withdraw / state against a fake exorcism.site and a fake Mojang certificate service, each answering in every shape (serverIds that pass the regex only through `String()`, messages of every JSON type, redirects, resets, BOMs, 307s that keep the POST). Keys in every PEM form OpenSSL takes or refuses, certificate expiry strings around the 10-minute cache edge (ISO forms, local times, a clock between UTC and local midnight), every sign-in answer (stubbed: auth isn't ported), and saved state in every shape (earlier submissions, odd JSON values, integer keys, broken files, folders and files in the way). Planted bugs (cache edge, revoked resubmit, PEM trimming, date-only as local, local as UTC) all fail |
+| capeSync | ✅ done | 5 seeds (747 cases, 2400–2850 identical requests each, PUT / DELETE and Supabase key headers included): wearing capes from every kind of file (PNGs of several sizes, two bytes that pass the PNG check but not the decoder, text, empty, folders, missing, non-string paths), player names given or from the account (stubbed) in every shape, titles and cape ids of every JSON type, every review answer, game folders and app data with files and folders in the way, Essential's config.toml (case, `\s` and `ſ` against `/i`, values that aren't true/false, broken UTF-8), clearing and re-wearing over cape-sync.json of every shape, withdrawing on clear. Presence: privacy on/off, the site and the legacy Supabase file answering in every shape (redirect loops past 8 / 20, a POST that fails then a PUT that works), upload keys from the environment, the app data file and a shipped file (empty, blank, folders, no room to copy), install keys of every length in UTF-16 units, the heartbeat timer's one log line and clearing on stop. Uploaded PNGs compare by pixels and each upload's signature must verify against the PNG sent (see Known differences). Planted bugs (no trim, status fallback, empty key file, install key length, redirect limit, replace all, account name trimmed) all fail |
+| auth (+ msmc's sign-in chain) | ✅ done | 5 seeds (788 cases, 3570–3860 identical requests each): the real msmc against a fake Microsoft token endpoint, Xbox Live, XSTS, Minecraft login / profile / entitlements and the Xbox profile API, each answering in every shape (errors with and without status checks, XErr codes, missing claims, tokens whose payload is broken base64, broken UTF-8, `null` or not JSON, Game Pass entitlements, redirect loops, resets, BOMs), so every TypeError msmc can throw reaches the player word for word. Sign-in (Microsoft's window stubbed to a code or a closed window), refresh with the rotating token saved early, the saved-token check (live / dead / unknown), temporary failures inside and outside the token's life, two launches sharing one refresh, and the accounts file in every shape (legacy single-account files, `.bak` fallbacks, number-like ids that JS orders first, an `activeId` of `constructor`, folders and files in the way) through switch / remove / sign out. Planted bugs (client token default, skipped token check, token life ignored, rotated token not saved, bad activeId fallback, token bytes not masked, an unmapped XErr) all fail; one more (first key in insertion order) can't change anything, since every action re-reads the file in JS order |
+| skins | ✅ done | 5 seeds: the skins page against a fake Mojang profile API (through the real sign-in above: saved token checked, refreshed, or cached and retried on 401), the public session server fallback (textures in every shape, Buffer.from of numbers and arrays), remembered capes merged by id and URL with `session-` ids replaced, the last confirmed skin, multipart uploads (boundary compared as a placeholder; file names, sizes, extensions, a folder named like a PNG), links, reset, equip / hide, and copying a player's skin by name through the cosmetics library. It found a cosmetics bug: a file in the way of `cosmetics\skins` now says ENOTDIR like Node |
+| gameCommands | ✅ done | 5 seeds (238 cases): restart commands from the mod against a scripted launcher that records every call, on a virtual clock (the 45 s wait, the forced close, the 1.5 s pause): games that close now, later or never, relaunch answers of every shape (including rejections), rejoining servers given as any JSON value, last launches that are strings / arrays / missing, ignored commands (old, not newer, broken files, other actions, `ts` as a string), a second command during a restart answered "busy", another account's game (found again without a payload, still running), registering over an earlier command. The restart runs up to its first pause before `handle` returns, as a JS async call does |
+| recording (file side) | ✅ done | 5 seeds (287 cases): the state file the game reads (any JSON, `??` vs `\|\|` fallbacks), mod commands adopted at start and polled after (actions in any case, `ts` as strings / booleans / missing → the file's mtime, the 8 s age edge, repeats), the overlay's button, save paths stamped in UTC, recordings written only inside the folder (`..`, a sibling with the same prefix, forward slashes, relative and drive-relative paths, files and folders in the way), capture sources sorted (Minecraft, X Client, then ICU order). Screen capture and IPC stay with the app |
+| launchGame 1: game log (`game_log`) | ✅ done | 5 seeds: appending game output (CR/LF/CRLF splitting, blank lines mid-chunk vs trailing, guessed levels, hidden `--accessToken` / `--xuid` / `--clientId`, the 8000-line cap, numbers and arrays as text), Copy logs (latest.log with X Client and crash lines before it, the newest crash report after it unless already there, kill lines only), crash reports by mtime with the `since` slack, log tails (`slice(-0)` is everything), the progress payload, the extra-arguments and environment parsers. The random part of each entry id is masked |
+| launchGame 2: library sync (`library_sync`) | ✅ done | 5 seeds against modDownload's fake Modrinth: libraries of every shape synced into the game folder (mod packs first with their Minecraft version, local / cached / downloaded / updated-for-this-version mods and packs, duplicate rows on and off, renamed downloads, dependency jars and the player's disabled ones, X Client's own jars left alone, Iris/Sodium kept for shader packs, packs selected in-game kept on, blocked and pending files), the "only enabled mods" pass with required dependencies kept, uninstalling (renamed jars found by Fabric id, slug or title; locked files queued), installing a resource pack, scanning, the managed manifest, loader choice |
+| launchGame 3: Java and Fabric (`launch_env`) | ✅ done | 5 seeds: Java versions from paths, java/javaw found under JAVA_HOME, Mojang / X Client / Store runtimes and vendor folders (depth limit, a file named `bin`, missing env vars), PATH via `where` when nothing else turns up, the best Java for a version; the Fabric profile from a fake meta.fabricmc.net (stable / unstable / empty / odd answers, failures falling back to the newest local profile, a `versions` file in the way) and the official launcher's location. The fake java.exe files can't run, so `java -version` itself isn't exercised |
 | videoModBridge | ✅ done | 5 seeds of scripted fake-mod sessions over a real socket: handshake (right/wrong token), JSON / raw / oversized packets, a new game replacing the old connection, messages and frames (full, dirty rects, clamped and out-of-range) with the server's events. Frame skipping when the mod is 8 MB behind isn't covered |
 | capeProviderInject | ✅ done | 5 seeds: Cape Provider's config.json over existing configs of every shape, installing Cape Provider + Fabric API against a fake Modrinth (existing/disabled jars, 1.21.x fallbacks, missing builds) |
 | screenshots (list) | ✅ done | 5 seeds: the gallery list (Minecraft-named shots dated in local time incl. a DST gap and overlap in Pacific time, rolled-over fields, other images by mtime) and resolving a picked name. Serving, opening and watching are app work |
@@ -176,6 +184,17 @@ odd things there (writes into `Object.prototype`); the Rust port starts a fresh 
   state and server answers are read with serde_json, so lone surrogates, nesting past 128 and
   numbers past 1e308 make them unreadable (Node reads them); the state spreads a string by
   characters, not UTF-16 units. Sign-in is a callback until auth is ported.
+- auth: Microsoft's sign-in window is the app's (`get_code`). A JSON syntax error reads
+  "<invalid JSON>" where Node gives V8's description. An account id of `__proto__` (JS would set
+  the object's prototype) isn't modelled. msmc logs XSTS claims to the console; the port doesn't.
+- skins: undici's multipart boundary is random on both sides (the body around it is identical).
+- capeSync: a worn cape is re-encoded after its elytra is baked, and Node's zlib (Chromium's
+  fork) compresses differently from Rust's, so the PNG's bytes and SHA-256 differ (pixels are
+  identical). The review sees a different hash for the same cape, so the first launch on the
+  Rust app sends a worn cape for review once more. A `gameDir` that isn't a string is used as
+  its `String()` (Node throws). Sign-in and the account's player name are callbacks until auth
+  is ported; Node's `process.resourcesPath` / `__dirname` (a shipped `cape-upload.key`) are
+  folders the app passes in.
 - totemTexture's dev-only `makePreviewTransparent` (rewrites assets in the repo) isn't ported.
 - Transport errors are worded by each HTTP stack ("socket hang up", "connect ECONNREFUSED …" vs
   reqwest's text), so only the fact that one happened is compared. Status, offline, checksum and
@@ -227,6 +246,16 @@ dates without a time as local time passed at first: no expiry sat between UTC an
 midnight at the fixed clock. Cases now move the clock there (this machine is UTC−7 in
 October; on a UTC machine the two can't be told apart).
 
+auth's first full run had one case fail once: Rust reused a kept-alive connection the fake
+server was closing, where node-fetch (no keep-alive) opens a new one per request. The port's
+msmc client now does the same. JSON syntax errors are compared as "<invalid JSON>" on both
+sides (the harness rewords V8's), since V8 words each one differently.
+
+capeSync's first run differed only in the worn cape's bytes: Node's zlib is Chromium's fork,
+which compresses differently from stock zlib or Rust's. Uploads are now compared by pixels,
+and the harness checks each signature against the PNG it came with. A planted bug that let an
+empty `cape-upload.key` fall through to the shipped key passed at first: no case had both.
+
 libraryExport's first run differed only in the date in the default file name: `new Date()`
 ignores the frozen `Date.now`, so that case file freezes the constructor too. A planted bug that
 dropped the 2107 year wrap passed, rightly: shifting the date into 16 bits drops the same bits.
@@ -239,8 +268,13 @@ that write text as given.
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next:** capeSync (Supabase sync, against a mock the same way; sign-in stubbed). skins needs
-auth's tokens, so it waits for auth.
+**Next:** the rest of launchGame: launching itself (minecraft-launcher-core: version manifest,
+libraries, assets, natives, JVM arguments), tracking the game process, crash handling and
+second-account games. Then videoOverlay and modMenu. appUpdate waits for the uncommitted edits to
+electron/appUpdate.cjs to land, so the port follows the version that ships. capeReview and
+capeSync still take sign-in as callbacks; the app passes `auth::get_launch_auth` /
+`auth::get_account_info`, and gameCommands takes launchGame's calls the same way until it's
+ported.
 
 **Checked with you there:** discordPresence. A test would register a protocol handler in the
 Windows registry (`discord-rpc`'s `register`) and talk to `discord-ipc-0`, which is the real
@@ -261,8 +295,7 @@ the foreground window, process tree and window bounds on the same machine.
 - modMenu: `uiohook-napi` → global keyboard hook (windows crate)
 - discs/totem: `ffmpeg-static` → keep shipping ffmpeg.exe and call it
 
-**Last:** launchGame, gameCommands, recording, videoOverlay, modMenu, capeSync,
-skins, appUpdate, then main.cjs → the GPUI app and the React
+**Last:** launchGame, videoOverlay, modMenu, appUpdate, then main.cjs → the GPUI app and the React
 views rebuilt as GPUI views, one screen at a time.
 
 **Not ported:** preload.cjs, overlayPreload.cjs, videoOverlayPreload.cjs. They only bridge

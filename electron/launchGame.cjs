@@ -1700,11 +1700,14 @@ function findJava(preferredMajor = 21) {
   return scored[0]?.exe || null;
 }
 
+// Parity harness only: XCLIENT_HOST_PROXY sends fixed hosts to its fake server.
+const via = (url) => (process.env.XCLIENT_HOST_PROXY ? url.replace(/^https:\/\//, `${process.env.XCLIENT_HOST_PROXY}/`) : url);
+
 async function fetchJson(url, { timeoutMs = 10000 } = {}) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
+    const res = await fetch(via(url), {
       headers: { 'User-Agent': 'X-Client/1.0' },
       signal: ctrl.signal,
     });
@@ -3731,4 +3734,11 @@ module.exports = {
   getPlaytime,
   flushPlaytime,
   finalizePlaytime,
+};
+// Parity harness only: the log helpers launchGame keeps to itself.
+module.exports.__test = {
+  classifyLogLine, redactSecrets, isKillLogLine, parseArgString, parseEnvString, readNewestCrashReport, readLatestLogTail, broadcastLaunchProgress,
+  disableUnlistedModJars, findCachedLibraryFile, fileStem, nameHasMcVersion, looksLikeResourcePack, resolveLaunchLoader, libraryHasEnabledMods,
+  findDiskJarsForItem, selectedResourcePacks, loadManagedManifest, isProtectedGameMod,
+  guessJavaMajorFromPath, javaMajorVersion, collectJavaCandidates, findLocalFabricProfile, ensureFabricProfile, findOfficialMinecraftLauncher,
 };

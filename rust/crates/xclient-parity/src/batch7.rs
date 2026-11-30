@@ -16,6 +16,14 @@ pub fn handles(name: &str) -> bool {
         || name.starts_with("profileShareHost.")
         || name.starts_with("libraryExport.")
         || name.starts_with("capeReview.")
+        || name.starts_with("capeSync.")
+        || name.starts_with("auth.")
+        || name.starts_with("skins.")
+        || name.starts_with("gameCommands.")
+        || name.starts_with("recording.")
+        || name.starts_with("gameLog.")
+        || name.starts_with("librarySync.")
+        || name.starts_with("javaEnv.")
 }
 
 /// discs: `[dir, opts, modeUrl]`, app data in `<dir>\appdata`, home in `<dir>\home`, the
@@ -228,6 +236,30 @@ pub fn call(name: &str, args: &[Value]) -> Result<Value, String> {
     if name.starts_with("capeReview.") {
         return cape_review_call(name, args);
     }
+    if name.starts_with("capeSync.") {
+        return cape_sync_call(name, args);
+    }
+    if name.starts_with("auth.") {
+        return auth_call(name, args);
+    }
+    if name.starts_with("skins.") {
+        return skins_call(name, args);
+    }
+    if name.starts_with("gameCommands.") {
+        return game_commands_call(name, args);
+    }
+    if name.starts_with("recording.") {
+        return recording_call(name, args);
+    }
+    if name.starts_with("gameLog.") {
+        return game_log_call(name, args);
+    }
+    if name.starts_with("librarySync.") {
+        return library_sync_call(name, args);
+    }
+    if name.starts_with("javaEnv.") {
+        return java_env_call(name, args);
+    }
     if name.starts_with("screenshots.") {
         use xclient_core::screenshots as shots;
         let dir = js::or_empty(args.first());
@@ -365,6 +397,659 @@ fn cape_review_call(name: &str, args: &[Value]) -> Result<Value, String> {
             other => return Err(format!("unknown op {other}")),
         };
         out.push(r);
+    }
+    Ok(Value::Array(out))
+}
+
+/// A stubbed sign-in answer: a value, "$undefined", or `{ "$throw": message }`.
+fn stub_answer(answer: Option<Value>) -> Result<Value, String> {
+    match answer {
+        Some(Value::Object(m)) if m.contains_key("$throw") => Err(js::to_string(&m["$throw"])),
+        Some(Value::String(s)) if s == "$undefined" => Ok(Value::Null),
+        Some(v) => Ok(v),
+        None => Ok(Value::Null),
+    }
+}
+
+/// capeSync: `[dir, modeUrl, steps, opts]`, app data in `<dir>\appdata`, a packaged build's
+/// resources in `<dir>\res`. `opts` is `{ now, envKey }`. Each step's result, or
+/// `{ threw: message }` where Node throws.
+fn cape_sync_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::cape_sync as cs;
+    if name != "capeSync.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    let opts = args.get(3).cloned().unwrap_or(Value::Null);
+    xclient_core::clock::set_test_now(Some(opts.get("now").and_then(Value::as_f64).unwrap_or(1_760_000_000_000.0)));
+    let rt = http::runtime();
+    if let Some(url) = args.get(1).and_then(Value::as_str).filter(|u| u.contains("/mode/")) {
+        let _ = rt.block_on(http::get_json_following(url, &[]));
+    }
+    let proxy = std::env::var("XCLIENT_HOST_PROXY").unwrap_or_default();
+    // SAFETY: the parity exe runs one call at a time; nothing else reads the environment now.
+    unsafe {
+        std::env::set_var("XCLIENT_CAPE_API", format!("{proxy}/exorcism.site/xclient"));
+        std::env::set_var("XCLIENT_PRESENCE_API", format!("{proxy}/exorcism.site/xclient/presence"));
+        match opts.get("envKey").and_then(Value::as_str) {
+            Some(k) => std::env::set_var("XCLIENT_CAPE_UPLOAD_KEY", k),
+            None => std::env::remove_var("XCLIENT_CAPE_UPLOAD_KEY"),
+        }
+    }
+    xclient_core::cape_review::reset_cert_cache();
+    cs::set_test_random_byte(Some(0xab));
+    let dir = js::or_empty(args.first());
+    let app_data = js::path_join(&dir, "appdata");
+    let res_dirs = vec![std::path::PathBuf::from(js::path_join(&dir, "res"))];
+    let steps = args.get(2).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for step in steps {
+        let s = |k: &str| step.get(k);
+        let text = |k: &str| js::or_empty(step.get(k));
+        let answer = step.get("auth").cloned();
+        let auth = async move || stub_answer(answer);
+        let account_answer = step.get("account").cloned();
+        let account = move || stub_answer(account_answer);
+        let o = s("o").cloned().unwrap_or(json!({}));
+        let threw = |r: Result<Value, String>| r.unwrap_or_else(|m| json!({ "threw": m }));
+        let r = match s("op").and_then(Value::as_str).unwrap_or("") {
+            "wear" => threw(rt.block_on(cs::wear_custom_cape(&app_data, &o, auth, account))),
+            "clear" => threw(rt.block_on(cs::clear_custom_cape(&app_data, &o, auth))),
+            "republish" => threw(rt.block_on(cs::republish_active_cape(&app_data, s("uuid"), s("gameDir"), s("playerName"), auth, account))),
+            "state" => cs::get_cape_sync_state(&app_data),
+            "heartbeat" => rt.block_on(cs::heartbeat_presence(&app_data, s("uuid"), &res_dirs)),
+            "start" => {
+                let logs = std::sync::Arc::new(Mutex::new(Vec::<Value>::new()));
+                let l = logs.clone();
+                let on_log: cs::LogFn = std::sync::Arc::new(move |line: &str, level: &str| l.lock().unwrap().push(json!([line, level])));
+                cs::start_presence_heartbeat(&app_data, s("uuid"), res_dirs.clone(), Some(on_log));
+                let until = std::time::Instant::now() + Duration::from_millis(800);
+                while logs.lock().unwrap().is_empty() && std::time::Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Value::Array(logs.lock().unwrap().clone())
+            }
+            "stop" => {
+                let uuid = s("uuid").cloned().unwrap_or(Value::Null);
+                let with_app = js::truthy(s("app"));
+                cs::stop_presence_heartbeat(with_app.then(|| (app_data.as_str(), &uuid, res_dirs.clone())));
+                std::thread::sleep(Duration::from_millis(300));
+                Value::Null
+            }
+            "writeLocal" => {
+                let hex = text("png");
+                let png: Vec<u8> = (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap_or(0)).collect();
+                threw(cs::write_local_cape_provider_files(&text("gameDir"), s("uuid"), &png, s("playerName")).map(|r| json!(r)))
+            }
+            "clearLocal" => {
+                cs::clear_local_cape_provider_files(&text("gameDir"));
+                Value::Null
+            }
+            "clearCache" => {
+                cs::clear_cape_provider_texture_cache(&text("gameDir"));
+                Value::Null
+            }
+            "essential" => cs::set_essential_cosmetics_disabled(&text("gameDir"), s("disabled") == Some(&Value::Bool(true))),
+            "clearPublished" => rt.block_on(cs::clear_published_cape(&app_data, s("uuid"), auth)),
+            "ensureKey" => threw(cs::ensure_upload_key(&app_data, &text("key")).map(|()| Value::Null)),
+            "pure" => {
+                let v = s("v");
+                json!([cs::normalize_uuid(v), cs::format_uuid(v), cs::public_cape_url(v), cs::public_presence_url(v), cs::cape_provider_uri_template()])
+            }
+            other => return Err(format!("unknown op {other}")),
+        };
+        out.push(r);
+    }
+    cs::stop_presence_heartbeat(None);
+    Ok(Value::Array(out))
+}
+
+/// auth: `[dir, modeUrl, steps, opts]`, app data in `<dir>\appdata`. `opts` is `{ now }`. A
+/// login step's `code` is the code Microsoft's window answers, or `{ "$reject": code }`.
+fn auth_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::auth as au;
+    if name != "auth.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    let opts = args.get(3).cloned().unwrap_or(Value::Null);
+    xclient_core::clock::set_test_now(Some(opts.get("now").and_then(Value::as_f64).unwrap_or(1_760_000_000_000.0)));
+    au::set_test_random(Some(0.5));
+    let rt = http::runtime();
+    if let Some(url) = args.get(1).and_then(Value::as_str).filter(|u| u.contains("/mode/")) {
+        let _ = rt.block_on(http::get_json_following(url, &[]));
+    }
+    let app_data = js::path_join(&js::or_empty(args.first()), "appdata");
+    let steps = args.get(2).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for step in steps {
+        let s = |k: &str| step.get(k);
+        let threw = |r: Result<Value, String>| r.unwrap_or_else(|m| json!({ "threw": m }));
+        let r = match s("op").and_then(Value::as_str).unwrap_or("") {
+            "login" => {
+                let code = s("code").cloned();
+                let get_code = async move || match code {
+                    Some(Value::Object(m)) if m.contains_key("$reject") => Err(js::to_string(&m["$reject"])),
+                    Some(Value::String(c)) => Ok(c),
+                    other => Ok(other.map(|v| js::to_string(&v)).unwrap_or_else(|| "undefined".into())),
+                };
+                threw(rt.block_on(au::login_with_microsoft(&app_data, get_code)))
+            }
+            "launch" => rt.block_on(au::get_launch_auth(&app_data, s("accountId"))),
+            "parallel" => {
+                let (a, b) = rt.block_on(async { tokio::join!(au::get_launch_auth(&app_data, None), au::get_launch_auth(&app_data, None)) });
+                json!([a, b])
+            }
+            "cached" => au::get_cached_auth(&app_data),
+            "info" => au::get_account_info(&app_data),
+            "switch" => threw(au::switch_account(&app_data, s("uuid"))),
+            "remove" => threw(au::remove_account(&app_data, s("uuid"))),
+            "logout" => threw(au::logout_microsoft(&app_data)),
+            "path" => json!(au::account_path(&app_data)),
+            other => return Err(format!("unknown op {other}")),
+        };
+        out.push(r);
+    }
+    Ok(Value::Array(out))
+}
+
+/// skins: `[dir, modeUrl, steps, opts]`, app data in `<dir>\appdata`; `opts.electronDir` is the
+/// repo's electron folder (cosmetics' built-in cape).
+fn skins_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::skins as sk;
+    if name != "skins.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    let opts = args.get(3).cloned().unwrap_or(Value::Null);
+    xclient_core::clock::set_test_now(Some(opts.get("now").and_then(Value::as_f64).unwrap_or(1_760_000_000_000.0)));
+    xclient_core::auth::set_test_random(Some(0.5));
+    let rt = http::runtime();
+    if let Some(url) = args.get(1).and_then(Value::as_str).filter(|u| u.contains("/mode/")) {
+        let _ = rt.block_on(http::get_json_following(url, &[]));
+    }
+    let app_data = js::path_join(&js::or_empty(args.first()), "appdata");
+    let paths = xclient_core::cosmetics::Paths { app_data: app_data.clone(), electron_dir: js::or_empty(opts.get("electronDir")) };
+    let steps = args.get(2).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for step in steps {
+        let s = |k: &str| step.get(k);
+        let o = s("o").cloned().unwrap_or(json!({}));
+        let threw = |r: Result<Value, String>| r.unwrap_or_else(|m| json!({ "threw": m }));
+        let r = match s("op").and_then(Value::as_str).unwrap_or("") {
+            "profile" => threw(rt.block_on(sk::get_skin_profile(&app_data, js::truthy(s("cached"))))),
+            "upload" => threw(rt.block_on(sk::upload_skin(&app_data, &o))),
+            "url" => rt.block_on(sk::set_skin_from_url(&app_data, &o)),
+            "reset" => rt.block_on(sk::reset_skin(&app_data)),
+            "activate" => rt.block_on(sk::activate_cape(&app_data, s("capeId"))),
+            "hide" => rt.block_on(sk::hide_cape(&app_data)),
+            "byName" => threw(rt.block_on(sk::fetch_skin_by_username(&app_data, &paths, &o))),
+            other => return Err(format!("unknown op {other}")),
+        };
+        out.push(r);
+    }
+    Ok(Value::Array(out))
+}
+
+/// gameCommands' scripted launcher and hooks: every call is recorded as an event.
+struct FakeGame {
+    game: Value,
+    events: Mutex<Vec<Value>>,
+    running: std::sync::atomic::AtomicUsize,
+    alive: std::sync::atomic::AtomicUsize,
+    closed: AtomicBool,
+}
+
+impl FakeGame {
+    fn push(&self, e: Value) {
+        self.events.lock().unwrap().push(e);
+    }
+    fn count(&self, key: &str) -> usize {
+        self.game.get(key).and_then(Value::as_f64).unwrap_or(0.0) as usize
+    }
+    fn answer(&self, key: &str) -> xclient_core::game_commands::BoxFuture {
+        let a = self.game.get(key).cloned();
+        Box::pin(async move {
+            match a {
+                Some(Value::Object(m)) if m.contains_key("$reject") => Err(js::to_string(&m["$reject"])),
+                Some(Value::Object(m)) if m.contains_key("$rejectRaw") => Err(js::to_string(&m["$rejectRaw"])),
+                Some(v) => Ok(v),
+                None => Ok(Value::Null),
+            }
+        })
+    }
+}
+
+impl xclient_core::game_commands::Launcher for FakeGame {
+    fn is_game_running(&self) -> bool {
+        let n = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+        let closes = js::truthy(self.game.get("closeStops")) && self.closed.load(Ordering::SeqCst);
+        let r = !closes && n <= self.count("runningFor");
+        self.push(json!(["running", r]));
+        r
+    }
+    fn close_game(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.push(json!(["close"]));
+    }
+    fn is_process_alive(&self, pid: &Value) -> bool {
+        let n = self.alive.fetch_add(1, Ordering::SeqCst) + 1;
+        let r = n <= self.count("aliveFor");
+        self.push(json!(["alive", pid, r]));
+        r
+    }
+    fn get_second_game(&self, pid: &Value) -> Option<Value> {
+        self.push(json!(["second", pid]));
+        self.game.get("second").cloned()
+    }
+    fn list_second_games(&self) {
+        self.push(json!(["list"]));
+    }
+}
+
+impl xclient_core::game_commands::Hooks for FakeGame {
+    fn get_last_launch(&self) -> Value {
+        self.push(json!(["last"]));
+        self.game.get("last").cloned().unwrap_or(Value::Null)
+    }
+    fn relaunch(&self, payload: Value) -> xclient_core::game_commands::BoxFuture {
+        self.push(json!(["relaunch", payload]));
+        self.answer("relaunch")
+    }
+    fn relaunch_second(&self, payload: Value) -> xclient_core::game_commands::BoxFuture {
+        self.push(json!(["relaunch2", payload]));
+        self.answer("relaunch2")
+    }
+    fn log(&self, line: &str, level: &str) {
+        self.push(json!(["log", line, level]));
+    }
+}
+
+/// gameCommands: `[dir, steps, game]`, app data in `<dir>\appdata`, on a test clock.
+fn game_commands_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::game_commands as gc;
+    if name != "gameCommands.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    xclient_core::clock::set_test_now(Some(1_760_000_000_000.0));
+    gc::reset_state();
+    let dir = js::or_empty(args.first());
+    let app_data = js::path_join(&dir, "appdata");
+    let cmd_file = js::path_join(&js::path_join(&app_data, ".xclient"), "game-command.json");
+    let steps = args.get(1).and_then(Value::as_array).cloned().unwrap_or_default();
+    let fake = Arc::new(FakeGame {
+        game: args.get(2).cloned().unwrap_or(json!({})),
+        events: Mutex::new(Vec::new()),
+        running: Default::default(),
+        alive: Default::default(),
+        closed: AtomicBool::new(false),
+    });
+    let rt = http::runtime();
+    let handle = || {
+        let h = gc::handle(&app_data, &cmd_file, fake.clone(), fake.clone());
+        fake.push(json!(["returned"]));
+        h
+    };
+    let mut out = Vec::new();
+    for step in steps {
+        match step.get("op").and_then(Value::as_str).unwrap_or("") {
+            "cmd" => {
+                let text = match step.get("value") {
+                    Some(Value::String(s)) => s.clone(),
+                    v => js::stringify(v.unwrap_or(&Value::Null), 0),
+                };
+                std::fs::create_dir_all(js::dirname(&cmd_file)).map_err(|e| e.to_string())?;
+                std::fs::write(&cmd_file, text).map_err(|e| e.to_string())?;
+            }
+            "handle" => {
+                if let Some(h) = handle() {
+                    let _ = rt.block_on(h);
+                }
+            }
+            "handle2" => {
+                let a = handle();
+                // A newer command arriving while the first restart is still under way.
+                if let Some(next) = step.get("next") {
+                    std::fs::write(&cmd_file, js::stringify(next, 0)).map_err(|e| e.to_string())?;
+                }
+                let b = handle();
+                for h in [a, b].into_iter().flatten() {
+                    let _ = rt.block_on(h);
+                }
+            }
+            "register" => {
+                match gc::register(&app_data, fake.clone(), fake.clone()) {
+                    Ok(()) => fake.push(json!(["registered"])),
+                    Err(e) => fake.push(json!(["threw", e])),
+                }
+                gc::stop_watching();
+            }
+            "advance" => {
+                let ms = step.get("ms").and_then(Value::as_f64).unwrap_or(0.0);
+                xclient_core::clock::set_test_now(Some(xclient_core::clock::now_ms() + ms));
+            }
+            other => return Err(format!("unknown op {other}")),
+        }
+        out.push(Value::Array(std::mem::take(&mut *fake.events.lock().unwrap())));
+    }
+    Ok(json!({ "steps": out, "now": xclient_core::clock::now_ms() }))
+}
+
+/// recording: `[dir, steps]`, app data in `<dir>\appdata`, on a test clock. Each step answers
+/// `[result, events]` (what was sent to windows, folders opened).
+fn recording_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::recording as rec;
+    if name != "recording.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    xclient_core::clock::set_test_now(Some(1_760_000_000_000.0));
+    rec::reset_for_tests();
+    let dir = js::or_empty(args.first());
+    let app_data = js::path_join(&dir, "appdata");
+    let xdir = js::path_join(&app_data, ".xclient");
+    let events: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let ev = events.clone();
+    let broadcast: rec::Broadcast = Arc::new(move |payload| ev.lock().unwrap().push(json!(["send", "recording-command", payload])));
+    let steps = args.get(1).and_then(Value::as_array).cloned().unwrap_or_default();
+    let threw = |r: Result<Value, String>| r.unwrap_or_else(|m| json!({ "threw": m }));
+    let obj = |v: Option<&Value>| v.filter(|v| !v.is_null()).cloned().unwrap_or(json!({}));
+    let mut out = Vec::new();
+    for s in steps {
+        let p = s.get("payload");
+        let op = s.get("op").and_then(Value::as_str).unwrap_or("");
+        let ipc = ["dir", "open", "sources", "savePath", "write", "setState", "command", "getState"];
+        // The IPC calls only exist once registerRecordingIpc ran.
+        let op = if ipc.contains(&op) && !rec::is_registered() { "noHandler" } else { op };
+        let r = match op {
+            "noHandler" => json!("no handler"),
+            "register" => {
+                rec::register(&app_data, broadcast.clone());
+                Value::Null
+            }
+            "watch" => {
+                rec::start_command_watcher(&app_data, broadcast.clone());
+                Value::Null
+            }
+            "dir" => threw(rec::recordings_dir(&app_data).map(|d| json!({ "ok": true, "path": d }))),
+            "open" => threw(rec::recordings_dir(&app_data).map(|d| {
+                events.lock().unwrap().push(json!(["open", d]));
+                json!({ "ok": true, "path": d })
+            })),
+            "sources" => {
+                let mut list: Vec<Value> = s
+                    .get("list")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|x| json!({ "id": x["id"], "name": x["name"], "displayId": x["displayId"], "thumbnailDataUrl": if js::truthy(x.get("thumb")) { x["thumb"].clone() } else { Value::Null } }))
+                    .collect();
+                rec::sort_sources(&mut list);
+                json!({ "ok": true, "sources": list })
+            }
+            "savePath" => threw(rec::save_path(&app_data, &obj(p))),
+            "write" => {
+                let p = obj(p);
+                let data = p.get("data").filter(|d| js::truthy(Some(d))).map(|d| match d {
+                    Value::Array(items) => items.iter().map(|x| (js::to_number(Some(x)) as i64).rem_euclid(256) as u8).collect::<Vec<u8>>(),
+                    _ => Vec::new(),
+                });
+                rec::write_recording(&app_data, p.get("path"), data.as_deref())
+            }
+            "setState" => {
+                let mut out = json!({ "ok": true });
+                for (k, v) in rec::write_recording_state(&app_data, &obj(p)).as_object().unwrap() {
+                    out[k] = v.clone();
+                }
+                out
+            }
+            "state" => rec::write_recording_state(&app_data, &obj(s.get("partial"))),
+            "command" => rec::write_command(&app_data, &obj(p), &broadcast),
+            "getState" => rec::get_state(&app_data),
+            "poll" => {
+                if rec::is_watching() {
+                    rec::poll_recording_command(&app_data, &broadcast);
+                    json!("polled")
+                } else {
+                    json!("no watcher")
+                }
+            }
+            "cmdFile" => {
+                let f = js::path_join(&xdir, "recording-command.json");
+                std::fs::create_dir_all(&xdir).map_err(|e| e.to_string())?;
+                std::fs::write(&f, js::or_empty(s.get("text"))).map_err(|e| e.to_string())?;
+                let ms = s.get("mtime").and_then(Value::as_f64).unwrap_or(0.0);
+                let t = std::time::UNIX_EPOCH + Duration::from_millis(ms as u64);
+                std::fs::File::options().write(true).open(&f).and_then(|h| h.set_modified(t)).map_err(|e| e.to_string())?;
+                Value::Null
+            }
+            "dispose" => {
+                rec::dispose();
+                Value::Null
+            }
+            "advance" => {
+                let ms = s.get("ms").and_then(Value::as_f64).unwrap_or(0.0);
+                xclient_core::clock::set_test_now(Some(xclient_core::clock::now_ms() + ms));
+                Value::Null
+            }
+            other => return Err(format!("unknown op {other}")),
+        };
+        out.push(json!([r, std::mem::take(&mut *events.lock().unwrap())]));
+    }
+    rec::reset_for_tests();
+    Ok(Value::Array(out))
+}
+
+/// gameLog: `[dir, steps]` on a test clock; the app data folder is `<dir>\appdata`, the game
+/// folder for crash reports and log tails `<dir>\game`. Each step answers `[result, events]`.
+fn game_log_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::game_log as gl;
+    if name != "gameLog.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    xclient_core::clock::set_test_now(Some(1_760_000_000_000.0));
+    gl::set_broadcast(None);
+    gl::clear_logs();
+    gl::set_test_id_suffix(Some("i".into()));
+    let dir = js::or_empty(args.first());
+    let xdir = js::path_join(&js::path_join(&dir, "appdata"), ".xclient");
+    let game = js::path_join(&dir, "game");
+    let events: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let ev = events.clone();
+    gl::set_broadcast(Some(Arc::new(move |ch: &str, payload: Value| ev.lock().unwrap().push(json!([ch, payload])))));
+    let steps = args.get(1).and_then(Value::as_array).cloned().unwrap_or_default();
+    let list = |s: &Value, k: &str| s.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for s in steps {
+        let r = match s.get("op").and_then(Value::as_str).unwrap_or("") {
+            "append" => {
+                gl::append_log(s.get("text"), s.get("level").and_then(Value::as_str));
+                Value::Null
+            }
+            "many" => {
+                for i in 0..s.get("n").and_then(Value::as_u64).unwrap_or(0) {
+                    gl::append_log(Some(&json!(format!("line {i}"))), None);
+                }
+                events.lock().unwrap().clear();
+                Value::Null
+            }
+            "logs" => {
+                let l = gl::get_logs();
+                if l.len() > 50 { json!({ "count": l.len(), "first": l[..3], "last": l[l.len() - 3..] }) } else { json!(l) }
+            }
+            "clear" => {
+                gl::clear_logs();
+                Value::Null
+            }
+            "copy" => gl::copy_logs(&xdir, js::truthy(s.get("opts").and_then(|o| o.get("killOnly")))),
+            "classify" => json!(list(&s, "texts").iter().map(|t| gl::classify_log_line(&js::or_empty(Some(t)))).collect::<Vec<_>>()),
+            "redact" => json!(list(&s, "texts").iter().map(|t| gl::redact_secrets(&js::or_empty(Some(t)))).collect::<Vec<_>>()),
+            "kill" => json!(list(&s, "texts").iter().map(|t| gl::is_kill_log_line(&js::or_empty(Some(t)))).collect::<Vec<_>>()),
+            "args" => json!(list(&s, "raws").iter().map(|t| gl::parse_arg_string(Some(t))).collect::<Vec<_>>()),
+            "env" => json!(list(&s, "raws").iter().map(|t| Value::Object(gl::parse_env_string(Some(t)))).collect::<Vec<_>>()),
+            "crash" => gl::read_newest_crash_report(&game, s.get("since").and_then(Value::as_f64)).unwrap_or(Value::Null),
+            "tail" => gl::read_latest_log_tail(&game, s.get("max").and_then(Value::as_f64).map_or(120, |m| m as usize)).unwrap_or(Value::Null),
+            "progress" => {
+                gl::broadcast_launch_progress(s.get("percent"), s.get("message"));
+                Value::Null
+            }
+            "advance" => {
+                let ms = s.get("ms").and_then(Value::as_f64).unwrap_or(0.0);
+                xclient_core::clock::set_test_now(Some(xclient_core::clock::now_ms() + ms));
+                Value::Null
+            }
+            other => return Err(format!("unknown op {other}")),
+        };
+        out.push(json!([r, std::mem::take(&mut *events.lock().unwrap())]));
+    }
+    gl::set_broadcast(None);
+    gl::clear_logs();
+    Ok(Value::Array(out))
+}
+
+/// librarySync: `[dir, steps]`, app data in `<dir>\appdata`, the game folder its `.xclient`.
+/// Each step answers `{ r, logs, game }` (the step's own log lines and game-log lines).
+fn library_sync_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::library_sync as ls;
+    if name != "librarySync.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    let dir = js::or_empty(args.first());
+    let app_data = js::path_join(&dir, "appdata");
+    let root = js::path_join(&app_data, ".xclient");
+    let mods = js::path_join(&root, "mods");
+    let game: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let g = game.clone();
+    xclient_core::game_log::set_broadcast(Some(Arc::new(move |ch: &str, e: Value| {
+        if ch == "game-log" {
+            g.lock().unwrap().push(e["text"].clone());
+        }
+    })));
+    let rt = http::runtime();
+    let steps = args.get(1).and_then(Value::as_array).cloned().unwrap_or_default();
+    let arr = |s: &Value, k: &str| s.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    let threw = |r: Result<Value, String>| r.unwrap_or_else(|m| json!({ "threw": m }));
+    let mut out = Vec::new();
+    for s in steps {
+        let logs: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        let log = |l: String| logs.lock().unwrap().push(l);
+        let empty = json!({});
+        let p = s.get("payload").unwrap_or(&empty);
+        let r = match s.get("op").and_then(Value::as_str).unwrap_or("") {
+            "sync" => threw(ls::ensure_game_dirs(&root).and_then(|_| {
+                let lib = s.get("library").cloned().unwrap_or(json!([]));
+                rt.block_on(ls::sync_library_files(&app_data, &root, &lib, s.get("mcVersion"), s.get("loader"), &log, &|| false)).map_err(|e| e.message())
+            })),
+            "syncGame" => threw(rt.block_on(ls::sync_game_library(&app_data, p, false)).map_err(|e| e.message())),
+            "remove" => threw(ls::remove_game_library_files(&app_data, p)),
+            "forget" => threw(ls::forget_removed_mods(&app_data, s.get("hints").unwrap_or(&empty))),
+            "install" => {
+                let enabled = s.get("opts").and_then(|o| o.get("enabled")) != Some(&Value::Bool(false));
+                let fp = s.get("filePath").and_then(Value::as_str);
+                let fname = s.get("fileName").and_then(Value::as_str);
+                threw(ls::install_resource_pack_to_game(&root, fp, fname, enabled).map_err(|e| e.message()))
+            }
+            "scan" => threw(ls::scan_game_library_files(&app_data)),
+            "normalize" => threw(ls::normalize_launch_payload(&app_data, p)),
+            "enforce" => {
+                let wanted = arr(&s, "wanted");
+                let gd = js::truthy(s.get("withGameDir")).then_some(root.as_str());
+                ls::disable_unlisted_mod_jars(&mods, &wanted, gd, &app_data, &log)
+            }
+            "findJars" => json!(arr(&s, "raws").iter().map(|r| ls::find_disk_jars_for_item(&mods, r)).collect::<Vec<_>>()),
+            "cached" => json!(arr(&s, "items")
+                .iter()
+                .map(|pair| ls::find_cached_library_file(&app_data, &pair[0], pair.get(1).filter(|v| !v.is_null()).or(pair.get(1))))
+                .collect::<Vec<_>>()),
+            "pure" => {
+                let names = arr(&s, "names");
+                json!({
+                    "stems": names.iter().map(|n| ls::file_stem(&js::or_empty(Some(n)))).collect::<Vec<_>>(),
+                    "hasMc": arr(&s, "pairs").iter().map(|p| ls::name_has_mc_version(&js::or_empty(p.get(0)), &js::or_empty(p.get(1)))).collect::<Vec<_>>(),
+                    "rp": arr(&s, "items").iter().map(|p| ls::looks_like_resource_pack(&p[0], p.get(1))).collect::<Vec<_>>(),
+                    "loader": arr(&s, "loaders").iter().map(|p| {
+                        let lib = p.get(1).and_then(Value::as_array).cloned().unwrap_or_default();
+                        ls::resolve_launch_loader(p.get(0), &lib, p.get(2).and_then(Value::as_u64).unwrap_or(0) as usize)
+                    }).collect::<Vec<_>>(),
+                    "protected": names.iter().map(|n| ls::is_protected_game_mod(&js::or_empty(Some(n)), &app_data)).collect::<Vec<_>>(),
+                })
+            }
+            "state" => {
+                let (mods_m, packs_m) = ls::load_managed_manifest(&root);
+                json!({ "manifest": { "mods": mods_m, "resourcepacks": packs_m }, "selected": ls::selected_resource_packs(&root).into_iter().collect::<Vec<_>>() })
+            }
+            other => return Err(format!("unknown op {other}")),
+        };
+        let logs = logs.into_inner().unwrap();
+        out.push(json!({ "r": r, "logs": logs, "game": std::mem::take(&mut *game.lock().unwrap()) }));
+    }
+    xclient_core::game_log::set_broadcast(None);
+    xclient_core::game_log::clear_logs();
+    Ok(Value::Array(out))
+}
+
+/// javaEnv: `[dir, steps, env, modeUrl]`. The environment variables are set for the call and put
+/// back afterwards; the game folder is `<dir>\game`.
+fn java_env_call(name: &str, args: &[Value]) -> Result<Value, String> {
+    use xclient_core::launch_env as le;
+    if name != "javaEnv.run" {
+        return Err(format!("unknown fn {name}"));
+    }
+    const KEYS: [&str; 6] = ["APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "JAVA_HOME", "PATH"];
+    let rt = http::runtime();
+    if let Some(url) = args.get(3).and_then(Value::as_str).filter(|u| u.contains("/mode/")) {
+        let _ = rt.block_on(http::get_json_following(url, &[]));
+    }
+    let dir = js::or_empty(args.first());
+    let game = js::path_join(&dir, "game");
+    let env = args.get(2).cloned().unwrap_or(json!({}));
+    let saved: Vec<(&str, Option<String>)> = KEYS.iter().map(|k| (*k, std::env::var(k).ok())).collect();
+    // SAFETY: the parity exe runs one call at a time; nothing else reads the environment now.
+    unsafe {
+        for k in KEYS {
+            match env.get(k).and_then(Value::as_str) {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+    }
+    let steps = args.get(1).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for s in steps {
+        let mc = js::or_empty(s.get("mc"));
+        let r = match s.get("op").and_then(Value::as_str).unwrap_or("") {
+            "guess" => json!(s
+                .get("paths")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .map(|p| {
+                    let p = js::or_empty(Some(p));
+                    json!([le::guess_java_major_from_path(&p), le::java_major_version(&p)])
+                })
+                .collect::<Vec<_>>()),
+            "candidates" => json!(le::collect_java_candidates()),
+            "find" => json!(s
+                .get("majors")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .map(|n| le::find_java(n.as_f64().map_or(0, |n| n as u32)))
+                .collect::<Vec<_>>()),
+            "localFabric" => le::find_local_fabric_profile(&game, &mc).map(|v| v.unwrap_or(Value::Null)).unwrap_or_else(|m| json!({ "threw": m })),
+            "fabric" => rt.block_on(le::ensure_fabric_profile(&game, &mc)).unwrap_or_else(|m| json!({ "threw": m })),
+            "launcher" => json!(le::find_official_minecraft_launcher()),
+            other => return Err(format!("unknown op {other}")),
+        };
+        out.push(r);
+    }
+    // SAFETY: as above.
+    unsafe {
+        for (k, v) in saved {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
     }
     Ok(Value::Array(out))
 }

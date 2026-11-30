@@ -187,6 +187,10 @@ async function checkModuleInner(spec, exe) {
     fs.writeFileSync(path.join(process.env.PARITY_DUMP, `${spec.name}.json`), JSON.stringify({ cases, results: nodeResults }));
   }
   const rustLog = server ? server.log.splice(0) : [];
+  // Both request logs in the order sent (a case's own requests follow its /mode/ line).
+  if (process.env.PARITY_DUMP && server) {
+    fs.writeFileSync(path.join(process.env.PARITY_DUMP, `${spec.name}.log.json`), JSON.stringify({ nodeLog, rustLog }));
+  }
   if (server) await server.close();
   if (extra) await extra.close();
 
@@ -216,6 +220,12 @@ async function checkModuleInner(spec, exe) {
     if (a !== b || fsA !== fsB) failures.push({ i, c, node: a, rust: b, fsNode: fsA, fsRust: fsB });
   });
 
+  // Optional per-module rewrite of logged requests whose bytes may differ legitimately (a PNG
+  // compressed by another deflate), into what must match (its pixels).
+  if (spec.normalizeRequest) {
+    nodeLog.splice(0, nodeLog.length, ...nodeLog.map(spec.normalizeRequest));
+    rustLog.splice(0, rustLog.length, ...rustLog.map(spec.normalizeRequest));
+  }
   // Modules that download several files at once send the same requests in varying order.
   if (spec.unorderedRequests) {
     nodeLog.sort();

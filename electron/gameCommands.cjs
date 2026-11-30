@@ -150,3 +150,5 @@ function register(app, hooks) {
 }
 
 module.exports = { register };
+// Parity harness only: reach a command without the file watcher.
+module.exports.__test = { handle };

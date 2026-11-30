@@ -157,7 +157,7 @@ fn save_state(app_data: &str, patch: Vec<(&str, Value)>) -> Result<Map<String, V
 }
 
 /// `fs.mkdirSync(dir, { recursive: true })`.
-fn mkdir_p(dir: &Path) -> Result<(), String> {
+pub(crate) fn mkdir_p(dir: &Path) -> Result<(), String> {
     if dir.is_dir() {
         return Ok(());
     }

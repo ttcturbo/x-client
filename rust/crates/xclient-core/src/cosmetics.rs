@@ -42,7 +42,9 @@ fn exists(p: &str) -> bool {
 fn ensure_dirs(p: &Paths) -> Res<()> {
     for sub in ["skins", "capes", "cache"] {
         let d = js::path_join(&p.root(), sub);
-        std::fs::create_dir_all(&d).map_err(|e| js::fs_error_message(&e, "mkdir", &d))?;
+        // Node's recursive mkdir: EEXIST when the folder itself is a file, ENOTDIR when a
+        // parent is (create_dir_all reports both as "already exists").
+        crate::cape_review::mkdir_p(Path::new(&d))?;
     }
     Ok(())
 }

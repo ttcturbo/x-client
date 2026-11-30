@@ -26,8 +26,9 @@ function startMockServer(modrinth = {}) {
     const url = new URL(req.url, 'http://x');
     const p = url.pathname;
     const isApi = p.startsWith('/json/') || p.startsWith('/v2/');
-    const post = req.method === 'POST' ? ` POST type=${req.headers['content-type']} body=${body}` : '';
-    log.push(`${p}${url.search} ua=${req.headers['user-agent']}${isApi ? ` accept=${req.headers.accept} x=${req.headers['x-test'] || ''}` : ''}${post}${req.headers.authorization ? ` auth=${req.headers.authorization}` : ''}`);
+    // Methods other than GET are logged with what they sent (PUT / DELETE included).
+    const post = req.method !== 'GET' ? ` ${req.method} type=${req.headers['content-type']} body=${body}` : '';
+    log.push(`${p}${url.search} ua=${req.headers['user-agent']}${isApi ? ` accept=${req.headers.accept} x=${req.headers['x-test'] || ''}` : ''}${post}${req.headers.authorization ? ` auth=${req.headers.authorization}` : ''}${req.headers.apikey ? ` apikey=${req.headers.apikey}` : ''}${req.headers['x-upsert'] ? ` upsert=${req.headers['x-upsert']}` : ''}`);
     const parts = p.split('/').filter(Boolean);
     const json = (status, text) => {
       res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text) });
