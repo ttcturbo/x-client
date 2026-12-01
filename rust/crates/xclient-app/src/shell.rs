@@ -1,0 +1,443 @@
+//! The window around every page, as in src/App.tsx: custom title bar, sidebar (Launch /
+//! Catalog / Client, account), top bar (profile, Minecraft version, loader), the page, the
+//! status bar.
+
+use crate::data::{self, Snapshot, format_playtime};
+use crate::play::{self, ServerList};
+use crate::theme::*;
+use gpui::{
+    AnyElement, Context, FontWeight, IntoElement, SharedString, Window, WindowControlArea, deferred, div, prelude::*, px,
+};
+use serde_json::Value;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Play,
+    Logs,
+    Browse,
+    Library,
+    Packs,
+    Resources,
+    Shaders,
+    Skins,
+    Totems,
+    Screenshots,
+    Settings,
+    About,
+}
+
+impl Page {
+    pub fn label(self) -> &'static str {
+        match self {
+            Page::Play => "Play",
+            Page::Logs => "Logs",
+            Page::Browse => "Browse Mods",
+            Page::Library => "My Mods",
+            Page::Packs => "Mod Packs",
+            Page::Resources => "Resource Packs",
+            Page::Shaders => "Shaders",
+            Page::Skins => "Skins",
+            Page::Totems => "Totem/discs",
+            Page::Screenshots => "Screenshots",
+            Page::Settings => "Settings",
+            Page::About => "About",
+        }
+    }
+}
+
+const GROUPS: [(&str, &[Page]); 3] = [
+    ("Launch", &[Page::Play, Page::Logs]),
+    ("Catalog", &[Page::Browse, Page::Library, Page::Packs, Page::Resources, Page::Shaders, Page::Skins, Page::Totems, Page::Screenshots]),
+    ("Client", &[Page::Settings, Page::About]),
+];
+
+pub struct Shell {
+    pub page: Page,
+    pub data: Snapshot,
+    pub servers: ServerList,
+    pub status: SharedString,
+    profile_menu: bool,
+    smoke: bool,
+}
+
+impl Shell {
+    pub fn new(smoke: bool, cx: &mut Context<Self>) -> Self {
+        let data = Snapshot::load(&data::app_data());
+        let mut me = Self { page: Page::Play, data, servers: ServerList::Loading, status: "Ready".into(), profile_menu: false, smoke };
+        me.load_servers(cx);
+        me
+    }
+
+    fn load_servers(&mut self, cx: &mut Context<Self>) {
+        self.servers = ServerList::Loading;
+        let smoke = self.smoke;
+        cx.spawn(async move |this, cx| {
+            let dir = data::app_data().to_string_lossy().into_owned();
+            let task = xclient_core::http::runtime().spawn(async move { xclient_core::servers::list_servers(&dir).await });
+            let list = match task.await {
+                Ok(Ok(v)) => ServerList::Ready(play::servers_of(&v)),
+                Ok(Err(e)) => ServerList::Failed(e.into()),
+                Err(e) => ServerList::Failed(e.to_string().into()),
+            };
+            let _ = this.update(cx, |this, cx| {
+                if smoke {
+                    let n = match &list {
+                        ServerList::Ready(l) => l.len().to_string(),
+                        ServerList::Failed(e) => format!("failed: {e}"),
+                        ServerList::Loading => "loading".into(),
+                    };
+                    let p = this.data.profile();
+                    println!(
+                        "SMOKE window=ok profile={} mc={} loader={} profiles={} account={} servers={n} mods={} resourcepacks={}",
+                        p.name,
+                        p.mc_version,
+                        p.loader,
+                        this.data.profiles.len(),
+                        this.data.account.as_ref().map_or("none", |a| a.name.as_str()),
+                        this.data.enabled_count("mod"),
+                        this.data.enabled_count("resourcepack"),
+                    );
+                    cx.quit();
+                }
+                this.servers = list;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.page = page;
+        self.profile_menu = false;
+        cx.notify();
+    }
+
+    /// Make another profile the active one and save it, as the React app does.
+    fn select_profile(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.profile_menu = false;
+        if i >= self.data.profiles.len() || i == self.data.active {
+            cx.notify();
+            return;
+        }
+        let dir = data::app_data();
+        let mut state = xclient_core::launcher_store::load_launcher_state(&dir).unwrap_or(Value::Null);
+        let id = self.data.profiles[i].id.clone();
+        if let Value::Object(m) = &mut state {
+            m.insert("activeProfileId".into(), Value::String(id));
+            if let Err(e) = xclient_core::launcher_store::save_launcher_state(&dir, &state) {
+                self.status = format!("Could not save the profile choice: {e}").into();
+                cx.notify();
+                return;
+            }
+        }
+        self.data = Snapshot::load(&dir);
+        self.status = format!("Switched to profile \u{b7} {}", self.data.profile().name).into();
+        cx.notify();
+    }
+
+    fn title_bar(&self, window: &Window) -> impl IntoElement {
+        let maximized = window.is_maximized();
+        let btn = |id: &'static str, area: WindowControlArea, glyph: &'static str, close: bool| {
+            div()
+                .id(id)
+                .w(px(46.))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.))
+                .text_color(text_dim())
+                .window_control_area(area)
+                .hover(move |s| if close { s.bg(close_hover()).text_color(text()) } else { s.bg(bg_hover()).text_color(text()) })
+                .child(glyph)
+        };
+        div()
+            .h(px(TITLEBAR_H))
+            .w_full()
+            .flex()
+            .flex_none()
+            .bg(bg_void())
+            .border_b_1()
+            .border_color(line_subtle())
+            .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
+            .child(btn("min", WindowControlArea::Min, "\u{2014}", false))
+            .child(btn("max", WindowControlArea::Max, if maximized { "\u{2750}" } else { "\u{25a1}" }, false))
+            .child(btn("close", WindowControlArea::Close, "\u{2715}", true))
+    }
+
+    fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut nav = div().flex().flex_col().gap(px(14.)).px(px(10.)).pt(px(8.));
+        for (label, pages) in GROUPS {
+            let mut group = div().flex().flex_col().gap(px(2.)).child(nav_label(label));
+            for &page in pages {
+                let active = self.page == page;
+                group = group.child(
+                    div()
+                        .id(SharedString::from(format!("nav-{page:?}")))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .h(px(32.))
+                        .px(px(10.))
+                        .rounded(px(6.))
+                        .text_size(px(13.))
+                        .cursor_pointer()
+                        .when(active, |d| d.bg(accent_soft()).text_color(text()).border_l_2().border_color(accent()))
+                        .when(!active, |d| d.text_color(text_dim()).hover(|s| s.bg(bg_hover()).text_color(text())))
+                        .child(page.label())
+                        .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx))),
+                );
+            }
+            nav = nav.child(group);
+        }
+        let account = match &self.data.account {
+            Some(a) => div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .p(px(10.))
+                .rounded(px(8.))
+                .bg(bg_elevated())
+                .border_1()
+                .border_color(line())
+                .child(
+                    div()
+                        .size(px(32.))
+                        .rounded(px(6.))
+                        .bg(accent_soft())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(accent_bright())
+                        .font_weight(FontWeight::BOLD)
+                        .child(a.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(a.name.clone()))
+                        .child(div().text_size(px(11.)).text_color(text_mute()).child("Active \u{b7} Microsoft")),
+                )
+                .into_any_element(),
+            None => div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .id("sign-in")
+                        .h(px(32.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.))
+                        .bg(accent())
+                        .text_color(on_accent())
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .cursor_pointer()
+                        .child("Sign in with Microsoft")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.status = "Signing in isn't in the native app yet. Use X Client for now.".into();
+                            cx.notify();
+                        })),
+                )
+                .child(div().text_size(px(11.)).text_color(text_mute()).child("Sign in with Microsoft to play online. Switch accounts anytime from here."))
+                .into_any_element(),
+        };
+        div()
+            .w(px(SIDEBAR_W))
+            .h_full()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .bg(bg_deep())
+            .border_r_1()
+            .border_color(line_subtle())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(16.))
+                    .h(px(52.))
+                    .child(
+                        div()
+                            .size(px(28.))
+                            .rounded(px(7.))
+                            .bg(accent())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(on_accent())
+                            .font_weight(FontWeight::BLACK)
+                            .child("X"),
+                    )
+                    .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("X Client")),
+            )
+            .child(div().flex_1().child(nav))
+            .child(div().flex().flex_col().gap(px(6.)).p(px(10.)).child(nav_label("Account")).child(account))
+    }
+
+    fn top_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.data.profile();
+        let pill = |id: &'static str, label: &'static str, value: String| {
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .h(px(28.))
+                .px(px(10.))
+                .rounded(px(6.))
+                .bg(bg_elevated())
+                .border_1()
+                .border_color(line())
+                .text_size(px(12.))
+                .child(div().text_color(text_mute()).child(label))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
+                .child(div().text_color(text_mute()).text_size(px(10.)).child("\u{25be}"))
+        };
+        let title = if self.page == Page::Play { "" } else { self.page.label() };
+        let mut bar = div()
+            .relative()
+            .h(px(52.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .px(px(20.))
+            .border_b_1()
+            .border_color(line_subtle())
+            .child(div().flex_1().text_size(px(18.)).font_weight(FontWeight::BOLD).child(title))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(pill("pill-profile", "Profile", p.name.clone()).cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                        this.profile_menu = !this.profile_menu;
+                        cx.notify();
+                    })))
+                    .child(pill("pill-mc", "MC", p.mc_version.clone()))
+                    .child(pill("pill-loader", "Loader", capitalize(&p.loader))),
+            );
+        if self.profile_menu {
+            let mut menu = div()
+                .absolute()
+                .top(px(46.))
+                .right(px(20.))
+                .w(px(240.))
+                .p(px(4.))
+                .flex()
+                .flex_col()
+                .rounded(px(8.))
+                .bg(bg_elevated())
+                .border_1()
+                .border_color(line_strong())
+                .shadow_lg();
+            for (i, prof) in self.data.profiles.iter().enumerate() {
+                let active = i == self.data.active;
+                menu = menu.child(
+                    div()
+                        .id(SharedString::from(format!("profile-{i}")))
+                        .flex()
+                        .justify_between()
+                        .px(px(10.))
+                        .py(px(7.))
+                        .rounded(px(5.))
+                        .text_size(px(13.))
+                        .cursor_pointer()
+                        .when(active, |d| d.bg(accent_soft()))
+                        .hover(|s| s.bg(bg_hover()))
+                        .child(prof.name.clone())
+                        .child(div().text_color(text_mute()).text_size(px(11.)).child(format!("{} \u{b7} {}", prof.mc_version, prof.loader)))
+                        .on_click(cx.listener(move |this, _, _, cx| this.select_profile(i, cx))),
+                );
+            }
+            bar = bar.child(deferred(menu).with_priority(1));
+        }
+        bar
+    }
+
+    fn status_bar(&self) -> impl IntoElement {
+        let p = self.data.profile();
+        let who = self.data.account.as_ref().map_or("Not signed in".to_string(), |a| a.name.clone());
+        div()
+            .h(px(28.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(8.))
+            .px(px(16.))
+            .border_t_1()
+            .border_color(line_subtle())
+            .text_size(px(11.))
+            .text_color(text_mute())
+            .child(div().size(px(6.)).rounded_full().bg(accent()))
+            .child(div().flex_1().text_color(text_dim()).child(self.status.clone()))
+            .child(format!(
+                "{who} \u{b7} {} \u{b7} {} \u{b7} MC {} \u{b7} {} \u{b7} {} GB",
+                p.name,
+                format_playtime(self.data.total_ms),
+                p.mc_version,
+                p.loader,
+                xclient_core::js::number_to_string(p.memory_gb)
+            ))
+    }
+
+    fn page_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        match self.page {
+            Page::Play => play::render(self, cx).into_any_element(),
+            other => div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(other.label()))
+                .child(div().text_size(px(13.)).text_color(text_mute()).child("This page isn't built in the native app yet."))
+                .into_any_element(),
+        }
+    }
+}
+
+pub fn nav_label(label: &'static str) -> impl IntoElement {
+    div().px(px(10.)).pb(px(4.)).text_size(px(11.)).text_color(text_mute()).child(label)
+}
+
+pub fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = self.page_view(cx);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(bg_base())
+            .text_color(text())
+            .font_family("Segoe UI")
+            .child(self.title_bar(window))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .min_h_0()
+                    .child(self.sidebar(cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .child(self.top_bar(cx))
+                            .child(div().id("content").flex_1().min_h_0().p(px(16.)).overflow_y_scroll().child(page))
+                            .child(self.status_bar()),
+                    ),
+            )
+    }
+}

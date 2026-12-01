@@ -24,7 +24,7 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | `crates/xclient-core` | Launcher logic, one module per `electron/*.cjs` |
 | `crates/xclient-core/src/js.rs` | JS semantics the Node code relies on (`Number()`, `JSON.stringify`, `trimEnd`, `path.win32.basename`) |
 | `crates/xclient-parity` | Runs calls from the harness through the Rust code |
-| `crates/xclient-app` | GPUI shell (proof of concept so far) |
+| `crates/xclient-app` | The native launcher (GPUI): shell and Play page so far |
 | `parity/run.cjs` | The harness: same calls to Node and Rust, compares everything |
 | `parity/cases/*.cjs` | Hand-picked edge cases + seeded random cases per module |
 | `parity/lib/mockServer.cjs` | Local server that stalls, cuts connections, loops redirects, fakes Modrinth (versions, projects, search, hash lookups, jar downloads) |
@@ -86,7 +86,7 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | videoModBridge | ✅ done | 5 seeds of scripted fake-mod sessions over a real socket: handshake (right/wrong token), JSON / raw / oversized packets, a new game replacing the old connection, messages and frames (full, dirty rects, clamped and out-of-range) with the server's events. Frame skipping when the mod is 8 MB behind isn't covered |
 | capeProviderInject | ✅ done | 5 seeds: Cape Provider's config.json over existing configs of every shape, installing Cape Provider + Fabric API against a fake Modrinth (existing/disabled jars, 1.21.x fallbacks, missing builds) |
 | screenshots (list) | ✅ done | 5 seeds: the gallery list (Minecraft-named shots dated in local time incl. a DST gap and overlap in Pacific time, rolled-over fields, other images by mtime) and resolving a picked name. Serving, opening and watching are app work |
-| GPUI shell | 🟡 proof of concept | Window opens and draws; button calls the core over the network runtime (`--smoke`) |
+| GPUI shell | 🟡 started | The launcher window on xclient-core: custom title bar (native drag / minimise / maximise / close), sidebar with every page, profile / MC / loader bar with a working profile switcher (saved to launcher-state.json like the React app), status bar. **Play page**: hero, playtime, server list, session summary, all read from the real files (`--smoke` on a copy of this PC's data matched Node: profile, version, 25 mods, 2 resource packs, 19 servers). Not yet: signing in, launching, every other page, the 3D character, custom fonts. `XCLIENT_APPDATA` points it at a copy of the data |
 
 ### Bugs the harness found in the shipping Electron app (fixed in Node too)
 
@@ -277,7 +277,7 @@ that write text as given.
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next:** main.cjs → the GPUI app. appUpdate was ported from the working copy of appUpdate.cjs with edits not yet committed; if it changes again, re-run its parity. Still to check by hand: the Discord pipe with Discord running, and the FPS probe on a running game.
+**Next:** the GPUI app, page by page: signing in and launching from Play first (auth and launch_flow behind real hosts), then Logs, My Mods, Browse Mods, and the rest. appUpdate was ported from the working copy of appUpdate.cjs with edits not yet committed; if it changes again, re-run its parity. Still to check by hand: the Discord pipe with Discord running, and the FPS probe on a running game.
 
 minecraft-launcher-core crashes Node (unhandled `error` event) when told to start Java in a
 working folder that doesn't exist, and throws inside request callbacks when the manifest is

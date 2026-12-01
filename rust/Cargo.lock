@@ -7158,6 +7158,7 @@ name = "xclient-app"
 version = "0.1.0"
 dependencies = [
  "gpui",
+ "serde_json",
  "xclient-core",
 ]
 
