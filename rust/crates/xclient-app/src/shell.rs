@@ -65,6 +65,7 @@ pub struct Shell {
     pub game_running: bool,
     pub signing_in: bool,
     pub logs: crate::logs::LogsState,
+    pub mods: crate::mods::ModsState,
 }
 
 impl Shell {
@@ -88,6 +89,7 @@ impl Shell {
             game_running: false,
             signing_in: false,
             logs: crate::logs::LogsState::load(),
+            mods: Default::default(),
         };
         me.load_servers(cx);
         me.watch_inbox(window, cx);
@@ -428,6 +430,7 @@ impl Shell {
         match self.page {
             Page::Play => play::render(self, cx).into_any_element(),
             Page::Logs => crate::logs::render(self, cx).into_any_element(),
+            Page::Library => crate::mods::render(self, cx).into_any_element(),
             other => div()
                 .size_full()
                 .flex()
@@ -501,9 +504,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".xclient")).unwrap();
         let state = serde_json::json!({
-            "library": [{ "id": "m1", "kind": "mod" }, { "id": "r1", "kind": "resourcepack" }],
+            "library": [{ "id": "m1", "kind": "mod", "title": "Zoomify", "source": "local" }, { "id": "r1", "kind": "resourcepack" }],
             "profiles": [
-                { "id": "a", "name": "Alpha", "mcVersion": "1.21.4", "loader": "fabric", "memoryMaxGb": 6, "enabledIds": ["m1", "r1"] },
+                { "id": "a", "name": "Alpha", "mcVersion": "1.21.4", "loader": "fabric", "memoryMaxGb": 6, "ownedIds": ["m1", "r1"], "enabledIds": ["m1", "r1"] },
                 { "id": "b", "name": "Beta", "mcVersion": "26.3", "loader": "quilt", "memoryMaxGb": 4, "enabledIds": [] }
             ],
             "activeProfileId": "b",
@@ -531,11 +534,30 @@ mod tests {
         let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
         assert_eq!(saved["activeProfileId"], "a");
         assert_eq!(saved["library"].as_array().unwrap().len(), 2);
+        shell.read_with(cx, |s, _| assert_eq!(s.data.enabled_count("resourcepack"), 1));
 
         let nav = cx.debug_bounds("nav-Library").expect("nav drawn");
         cx.simulate_click(nav.center(), Modifiers::none());
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert_eq!(s.page, Page::Library));
+
+        // My Mods: Alpha owns Zoomify. Disable it, then remove it (no other profile owns it).
+        let b = cx.debug_bounds("toggle-0").expect("mod row drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.status.as_ref(), "Disabled Zoomify on Alpha"));
+        let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
+        assert_eq!(saved["profiles"][0]["enabledIds"], serde_json::json!(["r1"]));
+        let b = cx.debug_bounds("remove-0").expect("remove drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
+        assert_eq!(saved["library"].as_array().unwrap().len(), 1, "gone from the library");
+        assert_eq!(saved["profiles"][0]["ownedIds"], serde_json::json!(["r1"]));
+        shell.update(cx, |s, _| {
+            let id = s.data.profile().id.clone();
+            assert!(s.mods.items(&id).iter().all(|i| i.kind != "mod"), "no mods left");
+        });
 
         // Logs: lines arrive, the filters narrow them and are remembered, Copy fills the clipboard.
         let nav = cx.debug_bounds("nav-Logs").expect("nav drawn");

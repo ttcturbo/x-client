@@ -55,7 +55,7 @@ const CANCELLED: &str = "Launch cancelled";
 
 /// Run a future that isn't Send (the core's steps take `&mut dyn FnMut` loggers) on a blocking
 /// thread of the current runtime, as a Send future.
-fn off_thread<F, Fut, T>(make: F, failed: impl FnOnce(String) -> T + Send + 'static) -> BoxFuture<T>
+pub(crate) fn off_thread<F, Fut, T>(make: F, failed: impl FnOnce(String) -> T + Send + 'static) -> BoxFuture<T>
 where
     F: FnOnce() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = T>,
