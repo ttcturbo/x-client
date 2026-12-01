@@ -174,6 +174,7 @@ impl Shell {
                 group = group.child(
                     div()
                         .id(SharedString::from(format!("nav-{page:?}")))
+                        .debug_selector(move || format!("nav-{page:?}"))
                         .flex()
                         .items_center()
                         .gap(px(10.))
@@ -314,7 +315,7 @@ impl Shell {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(pill("pill-profile", "Profile", p.name.clone()).cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                    .child(pill("pill-profile", "Profile", p.name.clone()).debug_selector(|| "pill-profile".into()).cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                         this.profile_menu = !this.profile_menu;
                         cx.notify();
                     })))
@@ -340,6 +341,7 @@ impl Shell {
                 menu = menu.child(
                     div()
                         .id(SharedString::from(format!("profile-{i}")))
+                        .debug_selector(move || format!("profile-{i}"))
                         .flex()
                         .justify_between()
                         .px(px(10.))
@@ -439,5 +441,56 @@ impl Render for Shell {
                             .child(self.status_bar()),
                     ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Modifiers, TestAppContext};
+
+    /// Click the Profile pill, pick another profile (saved like the React app), open My Mods.
+    #[gpui::test]
+    fn profile_switch_and_navigation(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("xclient-app-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".xclient")).unwrap();
+        let state = serde_json::json!({
+            "library": [{ "id": "m1", "kind": "mod" }, { "id": "r1", "kind": "resourcepack" }],
+            "profiles": [
+                { "id": "a", "name": "Alpha", "mcVersion": "1.21.4", "loader": "fabric", "memoryMaxGb": 6, "enabledIds": ["m1", "r1"] },
+                { "id": "b", "name": "Beta", "mcVersion": "26.3", "loader": "quilt", "memoryMaxGb": 4, "enabledIds": [] }
+            ],
+            "activeProfileId": "b",
+        });
+        std::fs::write(dir.join(".xclient").join("launcher-state.json"), state.to_string()).unwrap();
+        // SAFETY: the only test that reads the variable, set before the window exists.
+        unsafe { std::env::set_var("XCLIENT_APPDATA", &dir) };
+
+        let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(false, cx));
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.data.profile().name, "Beta"));
+
+        let pill = cx.debug_bounds("pill-profile").expect("profile pill drawn");
+        cx.simulate_click(pill.center(), Modifiers::none());
+        cx.run_until_parked();
+        let first = cx.debug_bounds("profile-0").expect("profile menu open");
+        cx.simulate_click(first.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.data.profile().name, "Alpha");
+            assert_eq!(s.data.enabled_count("mod"), 1);
+            assert_eq!(s.status.as_ref(), "Switched to profile · Alpha");
+        });
+        shell.read_with(cx, |s, _| assert!(!s.profile_menu, "menu closed after picking"));
+        let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
+        assert_eq!(saved["activeProfileId"], "a");
+        assert_eq!(saved["library"].as_array().unwrap().len(), 2);
+
+        let nav = cx.debug_bounds("nav-Library").expect("nav drawn");
+        cx.simulate_click(nav.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.page, Page::Library));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

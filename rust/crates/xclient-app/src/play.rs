@@ -2,7 +2,7 @@
 //! the server list, the session summary.
 
 use crate::data::format_playtime;
-use crate::shell::{Page, Shell, capitalize};
+use crate::shell::{Page, Shell};
 use crate::theme::*;
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px};
 use serde_json::Value;
@@ -126,7 +126,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             div().p(px(14.)).text_size(px(12.)).text_color(text_mute()).child("No servers yet. Add an IP to jump straight in.").into_any_element()
         }
         ServerList::Ready(list) => {
-            let mut col = div().flex().flex_col().p(px(6.));
+            let mut col = div().id("server-list").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().p(px(6.));
             for (i, s) in list.iter().enumerate() {
                 col = col.child(
                     div()
@@ -147,6 +147,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let servers_panel = panel()
         .flex_1()
         .min_h(px(180.))
+        .overflow_hidden()
         .child(
             div()
                 .flex()
@@ -175,7 +176,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         ("Mod packs", d.enabled_count("modpack").to_string()),
         ("Resource packs", d.enabled_count("resourcepack").to_string()),
     ];
-    let mut session = panel().child(
+    let mut session = panel().flex_none().child(
         div()
             .flex()
             .justify_between()
@@ -183,7 +184,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             .border_b_1()
             .border_color(line_subtle())
             .child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).child("Session"))
-            .child(div().text_size(px(11.)).text_color(text_mute()).child(capitalize(&p.name))),
+            .child(div().text_size(px(11.)).text_color(text_mute()).child(p.name.clone())),
     );
     for (k, v) in rows {
         session = session.child(

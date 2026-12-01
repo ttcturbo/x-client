@@ -7,3 +7,6 @@ edition = "2024"
 gpui = "0.2.2"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 xclient-core = { version = "0.1.0", path = "../xclient-core" }
+
+[dev-dependencies]
+gpui = { version = "0.2.2", features = ["test-support"] }
