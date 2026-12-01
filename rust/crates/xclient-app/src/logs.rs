@@ -32,7 +32,10 @@ pub fn render(shell: &Shell) -> impl IntoElement {
             div()
                 .flex()
                 .justify_between()
-                .child(div().text_size(px(12.)).text_color(text_mute()).child(format!("{} lines", shell.logs.len())))
+                .child(div().text_size(px(12.)).text_color(text_mute()).child(match crate::applog::path() {
+                    Some(p) => format!("{} lines \u{b7} launcher log: {}", shell.logs.len(), p.display()),
+                    None => format!("{} lines", shell.logs.len()),
+                }))
                 .child(div().text_size(px(12.)).text_color(if shell.game_running { accent_bright() } else { text_mute() }).child(if shell.game_running {
                     "Minecraft is running"
                 } else {

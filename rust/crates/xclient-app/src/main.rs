@@ -7,6 +7,7 @@
 //! `XCLIENT_APPDATA=<dir>` points it at a copy of `%APPDATA%` instead of the real one.
 
 mod actions;
+mod applog;
 mod data;
 mod game;
 mod login;
@@ -23,6 +24,13 @@ fn main() {
         return;
     }
     let smoke = std::env::args().any(|a| a == "--smoke");
+    if !smoke {
+        let dir = data::app_data();
+        applog::init(&dir);
+        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+        applog::info(&format!("X Client native {} starting: exe {exe}, appData {}", env!("CARGO_PKG_VERSION"), dir.display()));
+        applog::info(&format!("electron dir {}", game::electron_dir()));
+    }
     Application::new().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         cx.open_window(

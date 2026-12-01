@@ -51,7 +51,18 @@ fn percent_decode(s: &str) -> String {
 /// Ask the helper for a code (blocks until the window answers or closes).
 pub fn get_code() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut child = Command::new(exe).arg("--ms-login").stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
+    let mut child = Command::new(exe).arg("--ms-login").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| {
+        crate::applog::error(&format!("sign-in window didn't start: {e}"));
+        e.to_string()
+    })?;
+    // Whatever the helper says on stderr (a WebView2 failure, a panic) goes to the launcher log.
+    if let Some(err) = child.stderr.take() {
+        std::thread::spawn(move || {
+            for line in BufReader::new(err).lines().map_while(Result::ok) {
+                crate::applog::warn(&format!("sign-in window: {line}"));
+            }
+        });
+    }
     let out = child.stdout.take().ok_or("no output")?;
     let mut answer = Err("error.gui.closed".to_string());
     for line in BufReader::new(out).lines().map_while(Result::ok) {
@@ -64,7 +75,11 @@ pub fn get_code() -> Result<String, String> {
             break;
         }
     }
-    let _ = child.wait();
+    let status = child.wait();
+    match &answer {
+        Ok(_) => crate::applog::info("sign-in window returned a code"),
+        Err(e) => crate::applog::info(&format!("sign-in window returned {e} (exit {:?})", status.ok().and_then(|s| s.code()))),
+    }
     answer
 }
 

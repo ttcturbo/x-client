@@ -8629,6 +8629,7 @@ dependencies = [
 name = "xclient-app"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "gpui",
  "serde_json",
  "tao",

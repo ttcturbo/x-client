@@ -1,6 +1,7 @@
 //! What the Play page's buttons do (src/App.tsx handleLogin / handlePlay / handleClose /
 //! handleCancelLaunch), on the core's runtime, and the core's events coming back.
 
+use crate::applog;
 use crate::data::{self, Snapshot};
 use crate::game::{self, RealDeps, UiEvent};
 use crate::shell::{Page, Shell};
@@ -33,10 +34,20 @@ impl Shell {
         }
         for e in events {
             match e {
-                UiEvent::Progress(p, m) => self.progress = (p, m.into()),
+                UiEvent::Progress(p, m) => {
+                    if !m.is_empty() && m != self.progress.1.as_ref() {
+                        applog::info(&format!("progress {}%: {m}", p.round()));
+                    }
+                    self.progress = (p, m.into());
+                }
                 UiEvent::Log(entry) => {
                     let text = js::or_empty(entry.get("text"));
                     let level = js::or_empty(entry.get("level"));
+                    // Until Minecraft is up its lines go here too (the game's own file opens
+                    // partway through the launch); after that they're only in xclient-*.log.
+                    if self.launching {
+                        applog::line(if level.is_empty() { "game" } else { &level }, &format!("game: {text}"));
+                    }
                     self.logs.push((text.into(), level.into()));
                     if self.logs.len() > MAX_LOG {
                         self.logs.drain(..self.logs.len() - MAX_LOG);
@@ -44,12 +55,19 @@ impl Shell {
                 }
                 UiEvent::LogCleared => self.logs.clear(),
                 UiEvent::GameState(s) => {
-                    self.game_running = js::truthy(s.get("running"));
+                    let running = js::truthy(s.get("running"));
+                    if running != self.game_running {
+                        applog::info(if running { "game state: running" } else { "game state: stopped" });
+                    }
+                    self.game_running = running;
                     if !self.game_running {
                         self.data = Snapshot::load(&data::app_data());
                     }
                 }
-                UiEvent::Minimize => window.minimize_window(),
+                UiEvent::Minimize => {
+                    applog::info("minimizing the launcher");
+                    window.minimize_window()
+                }
                 UiEvent::Restore => window.activate_window(),
             }
         }
@@ -62,6 +80,7 @@ impl Shell {
             return;
         }
         self.signing_in = true;
+        applog::info("sign-in: opening the Microsoft window");
         self.status = "Opening Microsoft sign-in\u{2026}".into();
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -74,10 +93,17 @@ impl Shell {
                 Ok(Err(m)) => json!({ "ok": false, "message": m }),
                 Err(e) => json!({ "ok": false, "message": e.to_string() }),
             };
+            // Only the outcome and message, never the result itself (it is the account).
+            let msg = js::or_empty(result.get("message"));
+            if js::truthy(result.get("ok")) {
+                applog::info(&format!("sign-in ok: {msg}"));
+            } else {
+                applog::warn(&format!("sign-in failed: {}", if msg.is_empty() { "cancelled" } else { &msg }));
+            }
             let _ = this.update(cx, |this, cx| {
                 this.signing_in = false;
                 this.data = Snapshot::load(&data::app_data());
-                let msg = js::or_empty(result.get("message"));
+                applog::info(if this.data.account.is_some() { "account saved: yes" } else { "account saved: no" });
                 this.status = if msg.is_empty() { "Sign-in cancelled".into() } else { msg.into() };
                 cx.notify();
             });
@@ -94,6 +120,7 @@ impl Shell {
         if self.status.is_empty() {
             self.status = "Signed out".into();
         }
+        applog::info(&format!("sign-out: {}", self.status));
         self.data = Snapshot::load(&data::app_data());
         cx.notify();
     }
@@ -104,6 +131,7 @@ impl Shell {
             return;
         }
         if self.data.account.is_none() {
+            applog::info("play: not signed in, signing in first");
             self.status = "Sign in with Microsoft before playing".into();
             self.sign_in(cx);
             return;
@@ -116,12 +144,24 @@ impl Shell {
         self.progress = (2.0, "Launching Minecraft\u{2026}".into());
         self.status = format!("Launching {} \u{b7} MC {} ({})\u{2026}", p.name, p.mc_version, js::or_empty(payload.get("loader"))).into();
         self.page = Page::Logs;
+        let enabled = payload.get("library").and_then(Value::as_array).map_or(0, |l| l.iter().filter(|i| js::truthy(i.get("enabled"))).count());
+        applog::info(&format!(
+            "play: profile {:?}, MC {}, loader {}, memory {}..{}, {enabled} enabled item(s)",
+            p.name,
+            p.mc_version,
+            js::or_empty(payload.get("loader")),
+            js::or_empty(payload.get("memoryMin")),
+            js::or_empty(payload.get("memoryMax")),
+        ));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let app = dir.to_string_lossy().into_owned();
             let deps = Arc::new(RealDeps { app_data: app.clone(), electron: game::electron_dir() });
             let task = http::runtime().spawn(game::launch_minecraft(app, payload, deps));
-            let result = task.await.unwrap_or_else(|e| json!({ "ok": false, "message": e.to_string() }));
+            let result = task.await.unwrap_or_else(|e| {
+                applog::error(&format!("launch task failed: {e}"));
+                json!({ "ok": false, "message": e.to_string() })
+            });
             let _ = this.update(cx, |this, cx| this.launch_done(&result, cx));
         })
         .detach();
@@ -131,6 +171,13 @@ impl Shell {
         self.launching = false;
         self.status = SharedString::from(js::or_empty(r.get("message")));
         let t = |k: &str| js::truthy(r.get(k));
+        let flags: Vec<&str> = ["ok", "secondInstance", "cancelled", "needsLogin", "needsJavaDownload", "crashed", "incompatible"].into_iter().filter(|k| t(k)).collect();
+        let line = format!("launch finished [{}]: {}", flags.join(", "), self.status);
+        if t("ok") {
+            applog::info(&line)
+        } else {
+            applog::warn(&line)
+        }
         if t("secondInstance") || t("cancelled") || t("needsLogin") || t("needsJavaDownload") {
             self.page = Page::Play;
             self.progress = (0.0, "".into());
@@ -148,6 +195,7 @@ impl Shell {
 
     pub fn cancel_launch(&mut self, cx: &mut Context<Self>) {
         self.status = "Cancelling launch\u{2026}".into();
+        applog::info("cancel launch pressed");
         let r = gs::cancel_launch();
         let msg = js::or_empty(r.get("message"));
         self.status = if msg.is_empty() { "Launch cancelled".into() } else { msg.into() };
@@ -155,6 +203,7 @@ impl Shell {
     }
 
     pub fn close_game(&mut self, cx: &mut Context<Self>) {
+        applog::info("close game pressed");
         let r = gs::close_game();
         let msg = js::or_empty(r.get("message"));
         if !msg.is_empty() {
