@@ -64,7 +64,7 @@ pub struct Shell {
     pub progress: (f64, SharedString),
     pub game_running: bool,
     pub signing_in: bool,
-    pub logs: Vec<(SharedString, SharedString)>,
+    pub logs: crate::logs::LogsState,
 }
 
 impl Shell {
@@ -87,7 +87,7 @@ impl Shell {
             progress: (0.0, "".into()),
             game_running: false,
             signing_in: false,
-            logs: vec![],
+            logs: crate::logs::LogsState::load(),
         };
         me.load_servers(cx);
         me.watch_inbox(window, cx);
@@ -427,7 +427,7 @@ impl Shell {
     fn page_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
         match self.page {
             Page::Play => play::render(self, cx).into_any_element(),
-            Page::Logs => crate::logs::render(self).into_any_element(),
+            Page::Logs => crate::logs::render(self, cx).into_any_element(),
             other => div()
                 .size_full()
                 .flex()
@@ -536,6 +536,58 @@ mod tests {
         cx.simulate_click(nav.center(), Modifiers::none());
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert_eq!(s.page, Page::Library));
+
+        // Logs: lines arrive, the filters narrow them and are remembered, Copy fills the clipboard.
+        let nav = cx.debug_bounds("nav-Logs").expect("nav drawn");
+        cx.simulate_click(nav.center(), Modifiers::none());
+        shell.update(cx, |s, cx| {
+            for (text, level) in [
+                ("[X Client] Launching", "info"),
+                ("java.lang.IllegalStateException: boom", "info"),
+                ("\tat net.minecraft.Foo.bar(Foo.java:1)", "info"),
+                ("[CHAT] Steve was slain by Zombie", "info"),
+                ("Loading 25 mods", "info"),
+            ] {
+                // The core keeps the log (Copy reads it, as Electron's main process does); the
+                // view gets the same entries through the broadcast, fed by hand here.
+                xclient_core::game_log::log(text, level);
+                s.logs.push(&serde_json::json!({ "time": "2026-11-30T03:48:07.245Z", "level": level, "text": text }));
+            }
+            s.logs.crashed = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("dismiss-crash").is_some(), "crash banner shown");
+        let b = cx.debug_bounds("filter-errors").expect("errors filter drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.logs.filter, crate::logs::Filter::Errors);
+            assert_eq!(s.logs.filtered().len(), 2);
+        });
+        let b = cx.debug_bounds("filter-kills").expect("kills filter drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.logs.filter, crate::logs::Filter::Kills, "kill logs turns errors only off");
+            assert_eq!(s.logs.filtered(), vec![3]);
+        });
+        assert!(crate::ui_prefs::get_bool(crate::ui_prefs::KILL_LOGS));
+        assert!(!crate::ui_prefs::get_bool(crate::ui_prefs::ERRORS_ONLY));
+        let b = cx.debug_bounds("copy-logs").expect("copy drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        let clip = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+        assert_eq!(clip, "[CHAT] Steve was slain by Zombie");
+        let b = cx.debug_bounds("dismiss-crash").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        let b = cx.debug_bounds("clear-logs").expect("clear drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.logs.len(), 0);
+            assert!(!s.logs.crashed);
+        });
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

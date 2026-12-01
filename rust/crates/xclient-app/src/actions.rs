@@ -11,8 +11,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use xclient_core::{auth, game_session as gs, http, js};
 
-const MAX_LOG: usize = 2000;
-
 impl Shell {
     /// Drain the core's events every 100 ms.
     pub(crate) fn watch_inbox(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -48,10 +46,7 @@ impl Shell {
                     if self.launching {
                         applog::line(if level.is_empty() { "game" } else { &level }, &format!("game: {text}"));
                     }
-                    self.logs.push((text.into(), level.into()));
-                    if self.logs.len() > MAX_LOG {
-                        self.logs.drain(..self.logs.len() - MAX_LOG);
-                    }
+                    self.logs.push(&entry);
                 }
                 UiEvent::LogCleared => self.logs.clear(),
                 UiEvent::GameState(s) => {
@@ -60,6 +55,13 @@ impl Shell {
                         applog::info(if running { "game state: running" } else { "game state: stopped" });
                     }
                     self.game_running = running;
+                    if !running && js::truthy(s.get("crashed")) {
+                        applog::warn(&format!("game crashed (exit {})", js::or_empty(s.get("exitCode"))));
+                        self.logs.crashed = true;
+                        self.logs.auto_scroll = true;
+                    } else if running {
+                        self.logs.crashed = false;
+                    }
                     if !self.game_running {
                         self.data = Snapshot::load(&data::app_data());
                     }
@@ -141,6 +143,7 @@ impl Shell {
         let payload = game::play_payload(&state, None);
         let p = self.data.profile().clone();
         self.launching = true;
+        self.logs.crashed = false;
         self.progress = (2.0, "Launching Minecraft\u{2026}".into());
         self.status = format!("Launching {} \u{b7} MC {} ({})\u{2026}", p.name, p.mc_version, js::or_empty(payload.get("loader"))).into();
         self.page = Page::Logs;
@@ -186,6 +189,8 @@ impl Shell {
             self.game_running = true;
         } else if t("crashed") || t("incompatible") {
             self.game_running = false;
+            self.logs.crashed = t("crashed");
+            self.logs.auto_scroll = true;
         } else {
             self.game_running = gs::is_game_running();
         }

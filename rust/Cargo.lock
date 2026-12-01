@@ -8631,6 +8631,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "gpui",
+ "regex",
  "serde_json",
  "tao",
  "tokio",

@@ -15,6 +15,7 @@ mod logs;
 mod play;
 mod shell;
 mod theme;
+mod ui_prefs;
 
 use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 
