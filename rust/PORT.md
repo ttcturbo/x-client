@@ -82,6 +82,7 @@ node rust/parity/cache-check.cjs                  # Node and Rust share the jar 
 | discordPresence | ✅ done | 5 seeds (120 cases) against a recorded `discord-rpc`: the setting file, Local-only privacy (the real privacy module), login working / failing / hanging, the 5 s retry, the 15 s heartbeat, the activity for the launcher and a game, Discord going away and coming back, enabling and disabling. The harness now gives Node's `require('electron').app` and `%APPDATA%` the test folder (an update before `start` read this PC's real files). The `discord-ipc-N` pipe client (`DiscordIpc`) replaces `discord-rpc`; it still needs a check with Discord running |
 | shortcuts | ✅ done (unit tests) | Desktop / Start menu shortcuts and repointing them at a moved exe, behind a `LinkStore` (IShellLink comes with the GPUI app). Unit tests only: Electron's shell-link API can't run under plain Node |
 | winFocus, winInput, fpsProbe, psHost (process side) | ✅ done (live check) | `win32` calls Win32 directly instead of a PowerShell host: foreground pid, the game's process tree, focusing it, sending Escape / a key, its main window bounds, and the FPS probe (screen samples, changes per second, smoothed). `rust/parity/live/win32.cjs` asks Node and Rust for the same things on this machine |
+| appUpdate | ✅ done | 5 seeds (119 cases) against the mock server as the release site: a good release staged next to the exe (or in temp when its folder is gone) and installed on quit or Restart, absolute / relative / upper-case-checksum / big / chunked / cut-off downloads, feeds that aren't newer or are missing fields, failing feeds (status, unreachable, BOM, ~50 kinds of broken JSON), bad releases (checksums missing, short, long, non-hex, wrong; 404 / 503 files; invalid links), not the packaged build, PowerShell failing, 324 version pairs. Broken feeds show V8's exact `JSON.parse` message, now in `v8_json` for any port. The mock server logs Cache-Control too (all 20 modules using it still pass). Planted bugs all fail except ones that can't change anything and one hidden on purpose: how often progress is reported depends on chunk sizes, so the harness blurs it (unit-tested instead) |
 | videoModBridge | ✅ done | 5 seeds of scripted fake-mod sessions over a real socket: handshake (right/wrong token), JSON / raw / oversized packets, a new game replacing the old connection, messages and frames (full, dirty rects, clamped and out-of-range) with the server's events. Frame skipping when the mod is 8 MB behind isn't covered |
 | capeProviderInject | ✅ done | 5 seeds: Cape Provider's config.json over existing configs of every shape, installing Cape Provider + Fabric API against a fake Modrinth (existing/disabled jars, 1.21.x fallbacks, missing builds) |
 | screenshots (list) | ✅ done | 5 seeds: the gallery list (Minecraft-named shots dated in local time incl. a DST gap and overlap in Pacific time, rolled-over fields, other images by mtime) and resolving a picked name. Serving, opening and watching are app work |
@@ -276,7 +277,7 @@ that write text as given.
 
 Leaves first, so each port can be checked on its own before anything builds on it.
 
-**Next:** appUpdate (once the edits in progress to appUpdate.cjs land), then main.cjs → the GPUI app. Still to check by hand: the Discord pipe with Discord running, and the FPS probe on a running game.
+**Next:** main.cjs → the GPUI app. appUpdate was ported from the working copy of appUpdate.cjs with edits not yet committed; if it changes again, re-run its parity. Still to check by hand: the Discord pipe with Discord running, and the FPS probe on a running game.
 
 minecraft-launcher-core crashes Node (unhandled `error` event) when told to start Java in a
 working folder that doesn't exist, and throws inside request callbacks when the manifest is
@@ -306,7 +307,7 @@ the foreground window, process tree and window bounds on the same machine.
 - modMenu: `uiohook-napi` → global keyboard hook (windows crate)
 - discs/totem: `ffmpeg-static` → keep shipping ffmpeg.exe and call it
 
-**Last:** appUpdate, then main.cjs → the GPUI app and the React
+**Last:** main.cjs → the GPUI app and the React
 views rebuilt as GPUI views, one screen at a time.
 
 **Not ported:** preload.cjs, overlayPreload.cjs, videoOverlayPreload.cjs. They only bridge

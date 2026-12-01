@@ -56,7 +56,9 @@ pub mod totem;
 pub mod totem_texture;
 pub mod video_bridge;
 pub mod x_totem;
+pub mod app_update;
 pub mod shortcuts;
+pub mod v8_json;
 pub mod discord_presence;
 #[cfg(windows)]
 pub mod win32;

@@ -11,6 +11,7 @@ mod batch8;
 mod batch9;
 mod batch10;
 mod batch11;
+mod batch12;
 
 use serde_json::{Value, json};
 use std::io::Read;
@@ -85,6 +86,7 @@ fn call(name: &str, args: &[Value]) -> Result<Value, String> {
         name if batch9::handles(name) => return batch9::call(name, args),
         name if batch10::handles(name) => return batch10::call(name, args),
         name if batch11::handles(name) => return batch11::call(name, args),
+        name if batch12::handles(name) => return batch12::call(name, args),
         other => return batch3::call(other, args),
     })
 }
