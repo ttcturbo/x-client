@@ -305,6 +305,8 @@ let hudWin = null;
 let registered = false;
 let handlersBound = false;
 let uiohookStarted = false;
+/** uIOhook keeps its listeners across stop/start: attach them once, or every later launch doubles each key and click. */
+let uiohookListenersBound = false;
 let hotkeyDown = false;
 let lastToggleAt = 0;
 let rebinding = false;
@@ -2560,60 +2562,63 @@ function startUiohook() {
   if (!uiohookMod || uiohookStarted) return false;
   const { uIOhook, UiohookKey } = uiohookMod;
   try {
-    uIOhook.on('keydown', (e) => {
-      const code = e.keycode;
-      if (rebinding) {
-        if (code === UiohookKey.Escape) {
-          cancelRebind();
+    if (!uiohookListenersBound) {
+      uiohookListenersBound = true;
+      uIOhook.on('keydown', (e) => {
+        const code = e.keycode;
+        if (rebinding) {
+          if (code === UiohookKey.Escape) {
+            cancelRebind();
+            return;
+          }
+          // Reject bare Escape already handled; accept common keys including modifiers.
+          applyRebind(code);
           return;
         }
-        // Reject bare Escape already handled; accept common keys including modifiers.
-        applyRebind(code);
-        return;
-      }
-      // Esc during Adjust is handled in-game by Fabric HudEditScreen.
-      // Electron only syncs when mod-menu.json adjusting flips to false (poll).
-      if (adjustingTarget && code === UiohookKey.Escape) {
-        return;
-      }
-      const wasd = mapWasdKey(code, UiohookKey);
-      // Match CPS: only track WASD while the game is focused (clear on focus loss).
-      if (wasd && gameRunning && gameFocused) {
-        if (!heldKeys[wasd]) {
-          heldKeys[wasd] = true;
+        // Esc during Adjust is handled in-game by Fabric HudEditScreen.
+        // Electron only syncs when mod-menu.json adjusting flips to false (poll).
+        if (adjustingTarget && code === UiohookKey.Escape) {
+          return;
+        }
+        const wasd = mapWasdKey(code, UiohookKey);
+        // Match CPS: only track WASD while the game is focused (clear on focus loss).
+        if (wasd && gameRunning && gameFocused) {
+          if (!heldKeys[wasd]) {
+            heldKeys[wasd] = true;
+            if (liveState.keystrokes) pushOverlayHudState();
+          }
+        }
+        if (code !== liveState.menuKeycode) return;
+        // Fabric in-game menu owns the hotkey on MC 26.2 Fabric/Quilt.
+        // On other loaders/versions, Electron must toggle the overlay menu.
+        if (fabricHudActive) return;
+        if (hotkeyDown) return;
+        hotkeyDown = true;
+        tryToggleFromHotkey();
+      });
+      uIOhook.on('keyup', (e) => {
+        if (e.keycode === liveState.menuKeycode) hotkeyDown = false;
+        const wasd = mapWasdKey(e.keycode, UiohookKey);
+        if (wasd && heldKeys[wasd]) {
+          heldKeys[wasd] = false;
           if (liveState.keystrokes) pushOverlayHudState();
         }
-      }
-      if (code !== liveState.menuKeycode) return;
-      // Fabric in-game menu owns the hotkey on MC 26.2 Fabric/Quilt.
-      // On other loaders/versions, Electron must toggle the overlay menu.
-      if (fabricHudActive) return;
-      if (hotkeyDown) return;
-      hotkeyDown = true;
-      tryToggleFromHotkey();
-    });
-    uIOhook.on('keyup', (e) => {
-      if (e.keycode === liveState.menuKeycode) hotkeyDown = false;
-      const wasd = mapWasdKey(e.keycode, UiohookKey);
-      if (wasd && heldKeys[wasd]) {
-        heldKeys[wasd] = false;
-        if (liveState.keystrokes) pushOverlayHudState();
-      }
-    });
-    uIOhook.on('mousedown', (e) => {
-      if (!liveState.keystrokes || !gameRunning || !gameFocused) return;
-      const now = Date.now();
-      const button = Number(e.button);
-      if (button === 1) {
-        leftClicks.push(now);
-        pruneClicks(leftClicks, now);
-        pushOverlayHudState();
-      } else if (button === 2) {
-        rightClicks.push(now);
-        pruneClicks(rightClicks, now);
-        pushOverlayHudState();
-      }
-    });
+      });
+      uIOhook.on('mousedown', (e) => {
+        if (!liveState.keystrokes || !gameRunning || !gameFocused) return;
+        const now = Date.now();
+        const button = Number(e.button);
+        if (button === 1) {
+          leftClicks.push(now);
+          pruneClicks(leftClicks, now);
+          pushOverlayHudState();
+        } else if (button === 2) {
+          rightClicks.push(now);
+          pruneClicks(rightClicks, now);
+          pushOverlayHudState();
+        }
+      });
+    }
     uIOhook.start();
     uiohookStarted = true;
     console.log(`[mod-menu] Keystrokes hook armed via uiohook-napi (menu is in-game)`);

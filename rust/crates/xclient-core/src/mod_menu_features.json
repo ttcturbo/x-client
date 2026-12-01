@@ -1,0 +1,191 @@
+{
+  "liveFeatures": [
+    {
+      "id": "fps",
+      "title": "Show FPS HUD",
+      "description": "In-game Fabric FPS counter. Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "armor",
+      "title": "Show Armor HUD",
+      "description": "Equipped armor + durability in-game. Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "keystrokes",
+      "title": "Show Keystrokes",
+      "description": "In-game WASD + L/R CPS HUD. Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "compass",
+      "title": "Show Compass",
+      "description": "Horizontal compass bar from player yaw. Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "clock",
+      "title": "Show Clock",
+      "description": "Local time on the in-game HUD (and launcher strip). Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "session",
+      "title": "Show Session timer",
+      "description": "Elapsed play session on the in-game HUD (and launcher strip). Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "coords",
+      "title": "Show Coords",
+      "description": "Live XYZ on the in-game HUD. Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "ping",
+      "title": "Show Ping",
+      "description": "Server latency on the in-game HUD. Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "potions",
+      "title": "Show Potions",
+      "description": "Active effects on the in-game HUD. Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "crosshair",
+      "title": "Show Crosshair",
+      "description": "Custom crosshair replacing vanilla (Fabric). Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "direction",
+      "title": "Show Direction",
+      "description": "Facing / yaw on the in-game HUD. Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "waypoints",
+      "title": "Show Waypoints",
+      "description": "World markers + quick-add hotkey (Fabric). Works instantly.",
+      "category": "server"
+    },
+    {
+      "id": "death_waypoints",
+      "title": "Death waypoint",
+      "description": "Auto-mark death locations (Fabric). Works instantly.",
+      "category": "server",
+      "isNew": true
+    },
+    {
+      "id": "chat_keys",
+      "title": "Chat key sounds",
+      "description": "KeyEcho Creamy Thock when typing in chat. Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "fullbright",
+      "title": "Fullbright",
+      "description": "Brighter + more colorful world. Adjustable strength.",
+      "category": "visuals"
+    },
+    {
+      "id": "slow_swing",
+      "title": "Slow Swing",
+      "description": "Slower arm / mining swing. 1 = super slow, 10 = default, 20 = faster.",
+      "category": "visuals"
+    },
+    {
+      "id": "viewmodel",
+      "title": "View Model",
+      "description": "Move, turn and scale your hands, and change swing and eating animations. Set it up in the in-game Right Shift menu.",
+      "category": "visuals",
+      "isNew": true
+    },
+    {
+      "id": "motionBlur",
+      "title": "Motion Blur",
+      "description": "Smooth trail when you look or move.",
+      "category": "visuals"
+    },
+    {
+      "id": "toggle_sprint",
+      "title": "Toggle Sprint",
+      "description": "Tap sprint once and it stays on while you move forward.",
+      "category": "visuals"
+    },
+    {
+      "id": "hide_health",
+      "title": "Hide health",
+      "description": "Hide the vanilla hearts bar. Visual only.",
+      "category": "visuals"
+    },
+    {
+      "id": "hide_hunger",
+      "title": "Hide hunger",
+      "description": "Hide the vanilla hunger bar. Visual only.",
+      "category": "visuals"
+    },
+    {
+      "id": "always_day",
+      "title": "Always day",
+      "description": "Keep the sky at noon. Visual only, server time stays the same.",
+      "category": "visuals"
+    },
+    {
+      "id": "always_night",
+      "title": "Always night",
+      "description": "Keep the sky at midnight. Visual only, server time stays the same.",
+      "category": "visuals"
+    },
+    {
+      "id": "crystal",
+      "title": "Crystal cage",
+      "description": "White end-crystal cage, tint, bubble pop, and deeper respawn-anchor sounds.",
+      "category": "visuals",
+      "isNew": true
+    },
+    {
+      "id": "memory",
+      "title": "Show Memory",
+      "description": "Used Java memory on the in-game HUD. Works instantly.",
+      "category": "hud"
+    },
+    {
+      "id": "inventory_logo",
+      "title": "Inventory watermark",
+      "description": "The X Client logo in the corner when your inventory is open. Works instantly.",
+      "category": "visuals"
+    },
+    {
+      "id": "media_player",
+      "title": "Media Player",
+      "description": "Play YouTube or video links in a HUD over the game (Right Shift → Media Player). Works instantly.",
+      "category": "hud",
+      "isNew": true
+    },
+    {
+      "id": "crystal_optimizer",
+      "title": "Crystal Optimizer",
+      "description": "X Client's own crystal optimizer: crystals vanish the instant you break them (Right Shift → PvP).",
+      "category": "visuals",
+      "isNew": true
+    },
+    {
+      "id": "glass_mode",
+      "title": "Glass Mode",
+      "description": "Frosted glass HUDs, like the new iPhone icons (Right Shift → HUD).",
+      "category": "visuals",
+      "isNew": true
+    },
+    {
+      "id": "anchor_optimizer",
+      "title": "Anchor Optimizer",
+      "description": "X Client's own anchor optimizer: charged anchors clear the instant you blow them up (Right Shift → PvP).",
+      "category": "visuals",
+      "isNew": true
+    }
+  ]
+}

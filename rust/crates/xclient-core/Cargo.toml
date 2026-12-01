@@ -16,5 +16,8 @@ reqwest = { version = "0.13.5", default-features = false, features = ["native-tl
 sha1 = "0.10"
 sha2 = "0.10"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "macros", "sync", "fs", "io-util"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "macros", "sync", "fs", "io-util", "net"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Diagnostics_ToolHelp", "Win32_Graphics_Gdi", "Win32_System_Threading"] }

@@ -24,6 +24,8 @@ pub mod js_json;
 pub mod library_export;
 pub mod launch_env;
 pub mod launch_flow;
+pub mod video_overlay;
+pub mod mod_menu;
 pub mod launcher_store;
 pub mod mclc;
 pub mod library_sync;
@@ -54,3 +56,7 @@ pub mod totem;
 pub mod totem_texture;
 pub mod video_bridge;
 pub mod x_totem;
+pub mod shortcuts;
+pub mod discord_presence;
+#[cfg(windows)]
+pub mod win32;
