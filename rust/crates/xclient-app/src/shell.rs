@@ -56,15 +56,41 @@ pub struct Shell {
     pub data: Snapshot,
     pub servers: ServerList,
     pub status: SharedString,
-    profile_menu: bool,
+    pub(crate) profile_menu: bool,
     smoke: bool,
+    /// Launch / game state, fed by the core through `inbox`.
+    pub inbox: crate::game::Inbox,
+    pub launching: bool,
+    pub progress: (f64, SharedString),
+    pub game_running: bool,
+    pub signing_in: bool,
+    pub logs: Vec<(SharedString, SharedString)>,
 }
 
 impl Shell {
-    pub fn new(smoke: bool, cx: &mut Context<Self>) -> Self {
-        let data = Snapshot::load(&data::app_data());
-        let mut me = Self { page: Page::Play, data, servers: ServerList::Loading, status: "Ready".into(), profile_menu: false, smoke };
+    pub fn new(smoke: bool, window: &Window, cx: &mut Context<Self>) -> Self {
+        let dir = data::app_data();
+        let data = Snapshot::load(&dir);
+        let inbox: crate::game::Inbox = Default::default();
+        if !smoke && !cfg!(test) {
+            crate::game::install(&dir.to_string_lossy(), inbox.clone());
+        }
+        let mut me = Self {
+            page: Page::Play,
+            data,
+            servers: ServerList::Loading,
+            status: "Ready".into(),
+            profile_menu: false,
+            smoke,
+            inbox,
+            launching: false,
+            progress: (0.0, "".into()),
+            game_running: false,
+            signing_in: false,
+            logs: vec![],
+        };
         me.load_servers(cx);
+        me.watch_inbox(window, cx);
         me
     }
 
@@ -220,6 +246,20 @@ impl Shell {
                         .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(a.name.clone()))
                         .child(div().text_size(px(11.)).text_color(text_mute()).child("Active \u{b7} Microsoft")),
                 )
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .id("sign-out")
+                        .px(px(8.))
+                        .py(px(4.))
+                        .rounded(px(5.))
+                        .text_size(px(11.))
+                        .text_color(text_dim())
+                        .cursor_pointer()
+                        .hover(|s| s.bg(bg_hover()).text_color(text()))
+                        .child("Sign out")
+                        .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
+                )
                 .into_any_element(),
             None => div()
                 .flex()
@@ -238,11 +278,8 @@ impl Shell {
                         .text_size(px(13.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .cursor_pointer()
-                        .child("Sign in with Microsoft")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.status = "Signing in isn't in the native app yet. Use X Client for now.".into();
-                            cx.notify();
-                        })),
+                        .child(if self.signing_in { "Signing in…" } else { "Sign in with Microsoft" })
+                        .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))),
                 )
                 .child(div().text_size(px(11.)).text_color(text_mute()).child("Sign in with Microsoft to play online. Switch accounts anytime from here."))
                 .into_any_element(),
@@ -390,6 +427,7 @@ impl Shell {
     fn page_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
         match self.page {
             Page::Play => play::render(self, cx).into_any_element(),
+            Page::Logs => crate::logs::render(self).into_any_element(),
             other => div()
                 .size_full()
                 .flex()
@@ -437,7 +475,14 @@ impl Render for Shell {
                             .flex_col()
                             .min_w_0()
                             .child(self.top_bar(cx))
-                            .child(div().id("content").flex_1().min_h_0().p(px(16.)).overflow_y_scroll().child(page))
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .child(div().id("content").size_full().p(px(16.)).overflow_y_scroll().child(page))
+                                    .when(self.launching, |d| d.child(crate::logs::launch_overlay(self, cx))),
+                            )
                             .child(self.status_bar()),
                     ),
             )
@@ -467,7 +512,7 @@ mod tests {
         // SAFETY: the only test that reads the variable, set before the window exists.
         unsafe { std::env::set_var("XCLIENT_APPDATA", &dir) };
 
-        let (shell, cx) = cx.add_window_view(|_, cx| Shell::new(false, cx));
+        let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(false, window, cx));
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert_eq!(s.data.profile().name, "Beta"));
 

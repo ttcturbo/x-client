@@ -6,7 +6,11 @@
 //!
 //! `XCLIENT_APPDATA=<dir>` points it at a copy of `%APPDATA%` instead of the real one.
 
+mod actions;
 mod data;
+mod game;
+mod login;
+mod logs;
 mod play;
 mod shell;
 mod theme;
@@ -14,6 +18,10 @@ mod theme;
 use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 
 fn main() {
+    if std::env::args().any(|a| a == "--ms-login") {
+        login::run_helper();
+        return;
+    }
     let smoke = std::env::args().any(|a| a == "--smoke");
     Application::new().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
@@ -24,7 +32,7 @@ fn main() {
                 window_min_size: Some(size(px(960.), px(600.))),
                 ..Default::default()
             },
-            |_, cx| cx.new(|cx| shell::Shell::new(smoke, cx)),
+            |window, cx| cx.new(|cx| shell::Shell::new(smoke, window, cx)),
         )
         .expect("open window");
         cx.activate(true);

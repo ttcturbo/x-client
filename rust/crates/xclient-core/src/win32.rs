@@ -347,6 +347,66 @@ impl Drop for FpsProbe {
     }
 }
 
+// ---------------------------------------------------------------- processes and memory (the launch)
+
+/// `os.totalmem()` and `os.freemem()` in bytes.
+pub fn memory() -> (f64, f64) {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    unsafe {
+        let mut m: MEMORYSTATUSEX = std::mem::zeroed();
+        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        if GlobalMemoryStatusEx(&mut m) == 0 {
+            return (0.0, 0.0);
+        }
+        (m.ullTotalPhys as f64, m.ullAvailPhys as f64)
+    }
+}
+
+/// `process.kill(pid, 0)` succeeding: the process exists and hasn't exited.
+pub fn is_alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    if pid == 0 {
+        return false;
+    }
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        let ok = GetExitCodeProcess(h, &mut code) != 0 && code == STILL_ACTIVE as u32;
+        CloseHandle(h);
+        ok
+    }
+}
+
+/// Process priority classes, as `os.setPriority` maps its levels on Windows.
+#[derive(Clone, Copy)]
+pub enum Priority {
+    High,
+    AboveNormal,
+}
+
+/// `os.setPriority(pid, level)`: false when Windows refused.
+pub fn set_priority(pid: u32, level: Priority) -> bool {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{ABOVE_NORMAL_PRIORITY_CLASS, HIGH_PRIORITY_CLASS, OpenProcess, PROCESS_SET_INFORMATION, SetPriorityClass};
+    unsafe {
+        let h = OpenProcess(PROCESS_SET_INFORMATION, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        let class = match level {
+            Priority::High => HIGH_PRIORITY_CLASS,
+            Priority::AboveNormal => ABOVE_NORMAL_PRIORITY_CLASS,
+        };
+        let ok = SetPriorityClass(h, class) != 0;
+        CloseHandle(h);
+        ok
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,166 @@
+//! What the Play page's buttons do (src/App.tsx handleLogin / handlePlay / handleClose /
+//! handleCancelLaunch), on the core's runtime, and the core's events coming back.
+
+use crate::data::{self, Snapshot};
+use crate::game::{self, RealDeps, UiEvent};
+use crate::shell::{Page, Shell};
+use gpui::{Context, SharedString, Window};
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
+use xclient_core::{auth, game_session as gs, http, js};
+
+const MAX_LOG: usize = 2000;
+
+impl Shell {
+    /// Drain the core's events every 100 ms.
+    pub(crate) fn watch_inbox(&mut self, window: &Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(100)).await;
+                if this.update_in(cx, |this, window, cx| this.drain(window, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn drain(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let events: Vec<UiEvent> = std::mem::take(&mut *self.inbox.lock().unwrap());
+        if events.is_empty() {
+            return;
+        }
+        for e in events {
+            match e {
+                UiEvent::Progress(p, m) => self.progress = (p, m.into()),
+                UiEvent::Log(entry) => {
+                    let text = js::or_empty(entry.get("text"));
+                    let level = js::or_empty(entry.get("level"));
+                    self.logs.push((text.into(), level.into()));
+                    if self.logs.len() > MAX_LOG {
+                        self.logs.drain(..self.logs.len() - MAX_LOG);
+                    }
+                }
+                UiEvent::LogCleared => self.logs.clear(),
+                UiEvent::GameState(s) => {
+                    self.game_running = js::truthy(s.get("running"));
+                    if !self.game_running {
+                        self.data = Snapshot::load(&data::app_data());
+                    }
+                }
+                UiEvent::Minimize => window.minimize_window(),
+                UiEvent::Restore => window.activate_window(),
+            }
+        }
+        cx.notify();
+    }
+
+    /// Microsoft sign-in: Microsoft's page in its own window, then Xbox / Minecraft.
+    pub fn sign_in(&mut self, cx: &mut Context<Self>) {
+        if self.signing_in {
+            return;
+        }
+        self.signing_in = true;
+        self.status = "Opening Microsoft sign-in\u{2026}".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let dir = data::app_data().to_string_lossy().into_owned();
+            let task = http::runtime().spawn(async move {
+                auth::login_with_microsoft(&dir, async || tokio::task::spawn_blocking(crate::login::get_code).await.map_err(|e| e.to_string())?).await
+            });
+            let result = match task.await {
+                Ok(Ok(v)) => v,
+                Ok(Err(m)) => json!({ "ok": false, "message": m }),
+                Err(e) => json!({ "ok": false, "message": e.to_string() }),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.signing_in = false;
+                this.data = Snapshot::load(&data::app_data());
+                let msg = js::or_empty(result.get("message"));
+                this.status = if msg.is_empty() { "Sign-in cancelled".into() } else { msg.into() };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn sign_out(&mut self, cx: &mut Context<Self>) {
+        let dir = data::app_data().to_string_lossy().into_owned();
+        self.status = match auth::logout_microsoft(&dir) {
+            Ok(r) => js::or_empty(r.get("message")).into(),
+            Err(e) => e.into(),
+        };
+        if self.status.is_empty() {
+            self.status = "Signed out".into();
+        }
+        self.data = Snapshot::load(&data::app_data());
+        cx.notify();
+    }
+
+    /// Play (or sign in first), as runLaunch does.
+    pub fn play(&mut self, cx: &mut Context<Self>) {
+        if self.launching {
+            return;
+        }
+        if self.data.account.is_none() {
+            self.status = "Sign in with Microsoft before playing".into();
+            self.sign_in(cx);
+            return;
+        }
+        let dir = data::app_data();
+        let state = xclient_core::launcher_store::load_launcher_state(&dir).unwrap_or(Value::Null);
+        let payload = game::play_payload(&state, None);
+        let p = self.data.profile().clone();
+        self.launching = true;
+        self.progress = (2.0, "Launching Minecraft\u{2026}".into());
+        self.status = format!("Launching {} \u{b7} MC {} ({})\u{2026}", p.name, p.mc_version, js::or_empty(payload.get("loader"))).into();
+        self.page = Page::Logs;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let app = dir.to_string_lossy().into_owned();
+            let deps = Arc::new(RealDeps { app_data: app.clone(), electron: game::electron_dir() });
+            let task = http::runtime().spawn(game::launch_minecraft(app, payload, deps));
+            let result = task.await.unwrap_or_else(|e| json!({ "ok": false, "message": e.to_string() }));
+            let _ = this.update(cx, |this, cx| this.launch_done(&result, cx));
+        })
+        .detach();
+    }
+
+    fn launch_done(&mut self, r: &Value, cx: &mut Context<Self>) {
+        self.launching = false;
+        self.status = SharedString::from(js::or_empty(r.get("message")));
+        let t = |k: &str| js::truthy(r.get(k));
+        if t("secondInstance") || t("cancelled") || t("needsLogin") || t("needsJavaDownload") {
+            self.page = Page::Play;
+            self.progress = (0.0, "".into());
+        } else if t("ok") {
+            self.progress = (100.0, "Minecraft started".into());
+            self.game_running = true;
+        } else if t("crashed") || t("incompatible") {
+            self.game_running = false;
+        } else {
+            self.game_running = gs::is_game_running();
+        }
+        self.data = Snapshot::load(&data::app_data());
+        cx.notify();
+    }
+
+    pub fn cancel_launch(&mut self, cx: &mut Context<Self>) {
+        self.status = "Cancelling launch\u{2026}".into();
+        let r = gs::cancel_launch();
+        let msg = js::or_empty(r.get("message"));
+        self.status = if msg.is_empty() { "Launch cancelled".into() } else { msg.into() };
+        cx.notify();
+    }
+
+    pub fn close_game(&mut self, cx: &mut Context<Self>) {
+        let r = gs::close_game();
+        let msg = js::or_empty(r.get("message"));
+        if !msg.is_empty() {
+            self.status = msg.into();
+        }
+        self.game_running = gs::is_game_running();
+        cx.notify();
+    }
+}

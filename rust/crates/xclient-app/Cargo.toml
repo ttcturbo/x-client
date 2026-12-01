@@ -6,6 +6,9 @@ edition = "2024"
 [dependencies]
 gpui = "0.2.2"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "time", "macros", "sync"] }
+tao = "0.38.0"
+wry = "0.58.2"
 xclient-core = { version = "0.1.0", path = "../xclient-core" }
 
 [dev-dependencies]

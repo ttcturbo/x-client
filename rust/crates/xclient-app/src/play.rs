@@ -73,16 +73,13 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .child(if signed_in {
-                    button("play", "Play", true).on_click(cx.listener(|this, _, _, cx| {
-                        this.status = "Launching isn't in the native app yet. Use X Client to play.".into();
-                        cx.notify();
-                    }))
+                .child(if shell.game_running {
+                    button("close-game", "Close game", true).on_click(cx.listener(|this, _, _, cx| this.close_game(cx)))
+                } else if signed_in {
+                    button("play", if shell.launching { "Launching…" } else { "Play" }, true).on_click(cx.listener(|this, _, _, cx| this.play(cx)))
                 } else {
-                    button("login", "Sign in with Microsoft", true).on_click(cx.listener(|this, _, _, cx| {
-                        this.status = "Signing in isn't in the native app yet. Use X Client for now.".into();
-                        cx.notify();
-                    }))
+                    button("login", if shell.signing_in { "Signing in…" } else { "Sign in with Microsoft" }, true)
+                        .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)))
                 })
                 .child(button("browse", "Browse mods", false).on_click(cx.listener(|this, _, _, cx| this.navigate(Page::Browse, cx))))
                 .child(
