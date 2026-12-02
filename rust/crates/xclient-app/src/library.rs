@@ -453,6 +453,113 @@ pub fn apply_download(state: &mut Value, mod_id: &str, mod_title: &str, mc: &str
     add_to_active_profile(state, &claim);
 }
 
+/// The text fields of a profile that Settings edits (Custom launch arguments).
+pub const TEXT_FIELDS: [&str; 5] = ["javaArgs", "envVars", "preLaunchHook", "wrapperCommand", "postExitHook"];
+
+/// normalizeMemory: a number of at least 1, rounded and capped at 32, else the fallback.
+pub fn normalize_memory(v: Option<&Value>, fallback: f64) -> f64 {
+    let m = js::to_number(v);
+    if m.is_finite() && m >= 1.0 { m.round().min(32.0) } else { fallback }
+}
+
+/// uid('profile'): the clock and a counter, in base 36.
+fn new_profile_id(now_ms: f64, n: usize) -> String {
+    fn b36(mut v: u64) -> String {
+        if v == 0 {
+            return "0".into();
+        }
+        let mut out = vec![];
+        while v > 0 {
+            out.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(v % 36) as usize]);
+            v /= 36;
+        }
+        out.reverse();
+        String::from_utf8(out).unwrap()
+    }
+    format!("profile-{}-{}", b36(now_ms as u64), b36(n as u64 * 7919 + (now_ms as u64 % 1296)))
+}
+
+/// createProfile: a new profile copying the active one's version, loader and memory (and, with
+/// `copy`, its launch arguments and mods), which becomes the active profile. Returns its id.
+pub fn create_profile(state: &mut Value, name: Option<&str>, copy: bool, now_ms: f64) -> Option<String> {
+    let base = active_profile(state)?.clone();
+    let count = state.get("profiles")?.as_array()?.len();
+    let mut id = new_profile_id(now_ms, count);
+    while state["profiles"].as_array()?.iter().any(|p| s(p, "id") == id) {
+        id.push('x');
+    }
+    let text = |k: &str| if copy { s(&base, k) } else { String::new() };
+    let owned: Vec<Value> = if copy { ids(&base, "ownedIds").into_iter().map(Value::String).collect() } else { vec![] };
+    let enabled: Vec<Value> = if copy { ids(&base, "enabledIds").into_iter().map(Value::String).collect() } else { vec![] };
+    let name = match name {
+        Some(n) if !n.is_empty() => n.to_string(),
+        _ => format!("Profile {}", count + 1),
+    };
+    let mut p = json!({
+        "id": id,
+        "name": name,
+        "mcVersion": if s(&base, "mcVersion").is_empty() { "26.3".to_string() } else { s(&base, "mcVersion") },
+        "loader": if s(&base, "loader").is_empty() { "fabric".to_string() } else { s(&base, "loader") },
+        "memoryMaxGb": normalize_memory(base.get("memoryMaxGb"), 4.0),
+        "ownedIds": owned,
+        "enabledIds": enabled,
+    });
+    for k in TEXT_FIELDS {
+        p[k] = Value::String(text(k));
+    }
+    state["profiles"].as_array_mut()?.push(p);
+    state["activeProfileId"] = Value::String(id.clone());
+    Some(id)
+}
+
+/// duplicateProfile: "<name> Copy" with the content copied.
+pub fn duplicate_profile(state: &mut Value, now_ms: f64) -> Option<String> {
+    let name = format!("{} Copy", s(active_profile(state)?, "name"));
+    create_profile(state, Some(&name), true, now_ms)
+}
+
+/// deleteProfile: not the last one; deleting the active profile activates the first remaining.
+pub fn delete_profile(state: &mut Value, id: &str) -> bool {
+    let Some(list) = state.get_mut("profiles").and_then(Value::as_array_mut) else { return false };
+    if list.len() <= 1 {
+        return false;
+    }
+    let before = list.len();
+    list.retain(|p| s(p, "id") != id);
+    if list.len() == before {
+        return false;
+    }
+    let first = s(&list[0], "id");
+    if s(state, "activeProfileId") == id {
+        state["activeProfileId"] = Value::String(first);
+    }
+    true
+}
+
+/// renameProfile: trimmed; an empty name changes nothing.
+pub fn rename_profile(state: &mut Value, id: &str, name: &str) -> bool {
+    let name = name.trim();
+    if name.is_empty() {
+        return false;
+    }
+    let Some(p) = state.get_mut("profiles").and_then(Value::as_array_mut).and_then(|l| l.iter_mut().find(|p| s(p, "id") == id)) else { return false };
+    p["name"] = Value::String(name.to_string());
+    true
+}
+
+/// Set one of the active profile's text fields (TEXT_FIELDS), memory (`memoryMaxGb`), or its
+/// Minecraft version / loader.
+pub fn set_profile_field(state: &mut Value, key: &str, value: Value) -> bool {
+    let value = match key {
+        "memoryMaxGb" => json!(normalize_memory(Some(&value), 4.0)),
+        k if TEXT_FIELDS.contains(&k) || k == "mcVersion" || k == "loader" => Value::String(js::or_empty(Some(&value))),
+        _ => return false,
+    };
+    let Some(p) = active_profile_mut(state) else { return false };
+    p.insert(key.into(), value);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -573,5 +680,56 @@ mod tests {
         let mut x = items[0].clone();
         x.loader = "fabric".into();
         assert!(matches(&x, "fabric", true) && !matches(&x, "fabric", false));
+    }
+
+    #[test]
+    fn profiles_create_duplicate_delete_rename() {
+        let mut st = state();
+        set_profile_field(&mut st, "javaArgs", json!("-Dx=1"));
+        let blank = create_profile(&mut st, None, false, 1_700_000_000_000.0).unwrap();
+        assert_eq!(st["activeProfileId"], json!(blank));
+        let p = &st["profiles"][2];
+        assert_eq!(p["name"], "Profile 3");
+        assert_eq!(p["mcVersion"], "1.21.4");
+        assert_eq!(p["memoryMaxGb"], json!(4.0));
+        assert_eq!(p["javaArgs"], "");
+        assert!(p["ownedIds"].as_array().unwrap().is_empty());
+
+        // duplicate the profile "a": copies the mods and launch arguments
+        st["activeProfileId"] = json!("a");
+        let dup = duplicate_profile(&mut st, 1_700_000_000_500.0).unwrap();
+        let copy = st["profiles"].as_array().unwrap().iter().find(|p| p["id"] == json!(dup)).unwrap();
+        assert_eq!(copy["name"], "A Copy");
+        assert_eq!(copy["javaArgs"], "-Dx=1");
+        assert_eq!(copy["enabledIds"], json!(["mr-sodium", "mr-iris"]));
+        assert_ne!(dup, blank);
+
+        assert!(rename_profile(&mut st, "b", "  Vanilla+  "));
+        assert_eq!(st["profiles"][1]["name"], "Vanilla+");
+        assert!(!rename_profile(&mut st, "b", "   "));
+        assert_eq!(st["profiles"][1]["name"], "Vanilla+");
+
+        // deleting the active profile activates the first remaining
+        assert!(delete_profile(&mut st, &dup));
+        assert_eq!(st["activeProfileId"], "a");
+        assert!(delete_profile(&mut st, "a"));
+        assert_eq!(st["activeProfileId"], "b");
+        assert!(delete_profile(&mut st, &blank));
+        assert!(!delete_profile(&mut st, "b"), "the last profile stays");
+        assert_eq!(st["profiles"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn profile_fields_and_memory() {
+        let mut st = state();
+        assert!(set_profile_field(&mut st, "memoryMaxGb", json!(8)));
+        assert_eq!(st["profiles"][0]["memoryMaxGb"], json!(8.0));
+        set_profile_field(&mut st, "memoryMaxGb", json!(99));
+        assert_eq!(st["profiles"][0]["memoryMaxGb"], json!(32.0));
+        set_profile_field(&mut st, "memoryMaxGb", json!(0));
+        assert_eq!(st["profiles"][0]["memoryMaxGb"], json!(4.0));
+        assert!(set_profile_field(&mut st, "wrapperCommand", json!("gamemoderun")));
+        assert_eq!(st["profiles"][0]["wrapperCommand"], "gamemoderun");
+        assert!(!set_profile_field(&mut st, "ownedIds", json!([])));
     }
 }

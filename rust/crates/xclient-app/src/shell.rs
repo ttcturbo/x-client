@@ -69,6 +69,7 @@ pub struct Shell {
     pub shaders: crate::shaders::ShadersState,
     pub browse: crate::browse::BrowseState,
     pub shots: crate::screenshots::ShotsState,
+    pub settings: crate::settings::SettingsState,
     /// The top bar's search box (Browse Mods, My Mods, Resource Packs).
     pub search: gpui::Entity<crate::input::TextInput>,
 }
@@ -105,6 +106,7 @@ impl Shell {
             shaders: crate::shaders::ShadersState::new(cx),
             browse: Default::default(),
             shots: crate::screenshots::ShotsState::new(cx),
+            settings: crate::settings::SettingsState::new(cx),
             search,
         };
         me.load_servers(cx);
@@ -163,7 +165,7 @@ impl Shell {
     }
 
     /// Make another profile the active one and save it, as the React app does.
-    fn select_profile(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(crate) fn select_profile(&mut self, i: usize, cx: &mut Context<Self>) {
         self.profile_menu = false;
         if i >= self.data.profiles.len() || i == self.data.active {
             cx.notify();
@@ -467,6 +469,7 @@ impl Shell {
             Page::Browse => crate::browse::render(self, cx).into_any_element(),
             Page::Screenshots => crate::screenshots::render(self, cx).into_any_element(),
             Page::About => crate::about::render().into_any_element(),
+            Page::Settings => crate::settings::render(self, cx).into_any_element(),
             Page::Packs => crate::packs::render(self, crate::packs::Kind::ModPack, cx).into_any_element(),
             Page::Resources => crate::packs::render(self, crate::packs::Kind::ResourcePack, cx).into_any_element(),
             other => div()
@@ -697,6 +700,58 @@ mod tests {
         shell.update(cx, |s, cx| s.navigate(Page::About, cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("about-head").is_some(), "About drawn");
+
+        // Settings: memory, launch arguments, rename, and the profile buttons.
+        shell.update(cx, |s, cx| s.navigate(Page::Settings, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("settings-page").is_some(), "Settings drawn");
+        shell.read_with(cx, |s, cx| {
+            assert_eq!(s.settings.synced, "a");
+            assert_eq!(s.settings.rename.read(cx).text(), "Alpha");
+        });
+        let b = cx.debug_bounds("settings-memory-8").expect("memory chip drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.status.as_ref(), "Memory set to 8 GB");
+            assert_eq!(s.data.profile().memory_gb, 8.0);
+        });
+        shell.update(cx, |s, cx| s.settings.fields[0].update(cx, |i, cx| i.set_text("-XX:+UseZGC", cx)));
+        cx.run_until_parked();
+        let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
+        assert_eq!(saved["profiles"][0]["javaArgs"], "-XX:+UseZGC");
+        assert_eq!(saved["profiles"][0]["memoryMaxGb"].as_f64(), Some(8.0));
+        shell.update(cx, |s, cx| s.settings.rename.update(cx, |i, cx| i.set_text("  Gamma ", cx)));
+        let b = cx.debug_bounds("settings-rename").expect("rename drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.status.as_ref(), "Renamed profile to Gamma");
+            assert_eq!(s.data.profile().name, "Gamma");
+        });
+        let b = cx.debug_bounds("settings-new-profile").expect("new profile drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, cx| {
+            assert_eq!(s.data.profiles.len(), 3);
+            assert_eq!(s.data.profile().name, "Profile 3");
+            assert_eq!(s.settings.fields[0].read(cx).text(), "", "launch boxes follow the new profile");
+            assert_eq!(s.settings.rename.read(cx).text(), "Profile 3");
+        });
+        let b = cx.debug_bounds("settings-duplicate").expect("duplicate drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.data.profile().name, "Profile 3 Copy"));
+        let b = cx.debug_bounds("settings-delete").expect("delete drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.data.profiles.len(), 3);
+            assert_eq!(s.data.profile().name, "Gamma", "the first profile is active again");
+        });
+        let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
+        assert_eq!(saved["activeProfileId"], "a");
+        shell.read_with(cx, |s, cx| assert_eq!(s.settings.fields[0].read(cx).text(), "-XX:+UseZGC"));
 
         // Logs: lines arrive, the filters narrow them and are remembered, Copy fills the clipboard.
         let nav = cx.debug_bounds("nav-Logs").expect("nav drawn");

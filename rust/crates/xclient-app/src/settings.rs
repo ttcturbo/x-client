@@ -1,0 +1,337 @@
+//! The Settings page (src/components/SettingsView.tsx). First pass: Profiles, Java memory,
+//! Custom launch arguments, Game folder and Active profile details. The launch fields are text
+//! boxes that save to the active profile shortly after you stop typing.
+
+use crate::input::{InputEvent, TextInput};
+use crate::library;
+use crate::mods::{btn, note};
+use crate::shell::Shell;
+use crate::theme::*;
+use gpui::{Context, Entity, FontWeight, IntoElement, SharedString, div, prelude::*, px};
+use serde_json::{Value, json};
+use std::time::Duration;
+
+pub const MEMORY_OPTIONS: [u32; 6] = [2, 4, 6, 8, 12, 16];
+
+/// (profile key, label, placeholder, help line) for each launch field, in `TEXT_FIELDS` order.
+const LAUNCH_FIELDS: [(&str, &str, &str, &str); 5] = [
+    ("javaArgs", "Java arguments", "Enter Java arguments\u{2026}", "Arguments passed to Java when launching Minecraft."),
+    ("envVars", "Environment variables", "Enter environment variables\u{2026}", "KEY=VALUE pairs separated with semicolons (the React page's multi-line box isn't here yet)."),
+    ("preLaunchHook", "Pre-launch hook", "Enter pre-launch command\u{2026}", "Runs before the instance starts."),
+    ("wrapperCommand", "Wrapper command", "Enter wrapper command\u{2026}", "Command used to wrap the Minecraft launch process."),
+    ("postExitHook", "Post-exit hook", "Enter post-exit command\u{2026}", "Runs after Minecraft closes."),
+];
+
+pub struct SettingsState {
+    pub rename: Entity<TextInput>,
+    pub fields: Vec<Entity<TextInput>>,
+    /// The profile the boxes currently show.
+    pub synced: String,
+    generation: u64,
+}
+
+impl SettingsState {
+    pub fn new(cx: &mut Context<Shell>) -> Self {
+        let rename = cx.new(|cx| TextInput::new("Profile name", cx));
+        cx.subscribe(&rename, |this: &mut Shell, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Submit) {
+                this.rename_active(cx);
+            }
+        })
+        .detach();
+        let mut fields = vec![];
+        for (i, (_, _, placeholder, _)) in LAUNCH_FIELDS.iter().enumerate() {
+            let input = cx.new(|cx| TextInput::new(*placeholder, cx));
+            cx.subscribe(&input, move |this: &mut Shell, _, ev: &InputEvent, cx| {
+                if matches!(ev, InputEvent::Changed) {
+                    this.save_launch_field(i, cx);
+                }
+            })
+            .detach();
+            fields.push(input);
+        }
+        Self { rename, fields, synced: String::new(), generation: 0 }
+    }
+}
+
+fn now_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
+}
+
+impl Shell {
+    /// Make the text boxes show the active profile (when it has changed since they were filled).
+    pub(crate) fn sync_settings_inputs(&mut self, cx: &mut Context<Self>) {
+        let id = self.data.profile().id.clone();
+        if self.settings.synced == id {
+            return;
+        }
+        self.settings.synced = id.clone();
+        self.settings.generation += 1; // a save for the previous profile is no longer wanted
+        let state = crate::mods::load_state();
+        let profile = state.get("profiles").and_then(Value::as_array).and_then(|l| l.iter().find(|p| xclient_core::js::or_empty(p.get("id")) == id)).cloned().unwrap_or(Value::Null);
+        let name = self.data.profile().name.clone();
+        self.settings.rename.update(cx, |i, cx| i.set_text(&name, cx));
+        for (i, (key, ..)) in LAUNCH_FIELDS.iter().enumerate() {
+            let text = xclient_core::js::or_empty(profile.get(*key));
+            self.settings.fields[i].update(cx, |input, cx| input.set_text(&text, cx));
+        }
+    }
+
+    /// Save a launch field about 400 ms after the last keystroke (at once under test).
+    fn save_launch_field(&mut self, i: usize, cx: &mut Context<Self>) {
+        self.settings.generation += 1;
+        let generation = self.settings.generation;
+        let profile = self.settings.synced.clone();
+        if cfg!(test) {
+            self.write_launch_field(i, &profile, cx);
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(400)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.settings.generation == generation {
+                    this.write_launch_field(i, &profile, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn write_launch_field(&mut self, i: usize, profile: &str, cx: &mut Context<Self>) {
+        if self.data.profile().id != profile {
+            return;
+        }
+        let key = LAUNCH_FIELDS[i].0;
+        let text = self.settings.fields[i].read(cx).text().to_string();
+        let current = {
+            let state = crate::mods::load_state();
+            state.get("profiles").and_then(Value::as_array).and_then(|l| l.iter().find(|p| xclient_core::js::or_empty(p.get("id")) == profile)).map(|p| xclient_core::js::or_empty(p.get(key))).unwrap_or_default()
+        };
+        if current == text {
+            return;
+        }
+        if let Err(e) = self.edit_state(|st| library::set_profile_field(st, key, json!(text))) {
+            self.status = e.into();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn rename_active(&mut self, cx: &mut Context<Self>) {
+        let name = self.settings.rename.read(cx).text().trim().to_string();
+        let id = self.data.profile().id.clone();
+        self.status = match self.edit_state(|st| library::rename_profile(st, &id, &name)) {
+            Ok(true) => format!("Renamed profile to {name}").into(),
+            Ok(false) => "Type a name first".into(),
+            Err(e) => e.into(),
+        };
+        cx.notify();
+    }
+
+    fn create_profile(&mut self, cx: &mut Context<Self>) {
+        self.status = match self.edit_state(|st| library::create_profile(st, None, false, now_ms())) {
+            Ok(Some(_)) => "Created a blank profile. Turn on the mods you want for it".into(),
+            Ok(None) => "There is no profile to copy yet".into(),
+            Err(e) => e.into(),
+        };
+        cx.notify();
+    }
+
+    fn duplicate_profile(&mut self, cx: &mut Context<Self>) {
+        let name = self.data.profile().name.clone();
+        self.status = match self.edit_state(|st| library::duplicate_profile(st, now_ms())) {
+            Ok(Some(_)) => format!("Duplicated {name} (kept enabled mods)").into(),
+            Ok(None) => "There is no profile to copy yet".into(),
+            Err(e) => e.into(),
+        };
+        cx.notify();
+    }
+
+    fn delete_profile(&mut self, cx: &mut Context<Self>) {
+        let (id, name) = (self.data.profile().id.clone(), self.data.profile().name.clone());
+        self.status = match self.edit_state(|st| library::delete_profile(st, &id)) {
+            Ok(true) => format!("Deleted profile {name}").into(),
+            Ok(false) => "Keep at least one profile".into(),
+            Err(e) => e.into(),
+        };
+        cx.notify();
+    }
+
+    fn set_memory(&mut self, gb: u32, cx: &mut Context<Self>) {
+        self.status = match self.edit_state(|st| library::set_profile_field(st, "memoryMaxGb", json!(gb))) {
+            Ok(_) => format!("Memory set to {gb} GB").into(),
+            Err(e) => e.into(),
+        };
+        cx.notify();
+    }
+}
+
+fn section(title: &'static str, about: &'static str) -> gpui::Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(div().text_size(px(12.)).line_height(px(18.)).text_color(text_dim()).child(about))
+}
+
+fn card() -> gpui::Div {
+    div().flex().flex_col().gap(px(14.)).p(px(16.)).rounded(px(8.)).bg(bg_panel()).border_1().border_color(line_subtle())
+}
+
+fn row_copy(title: impl Into<SharedString>, sub: impl Into<SharedString>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(2.))
+        .min_w_0()
+        .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(title.into()))
+        .child(div().text_size(px(12.)).text_color(text_dim()).child(sub.into()))
+}
+
+fn chip(id: SharedString, label: impl Into<SharedString>, on: bool) -> gpui::Stateful<gpui::Div> {
+    let sel = id.to_string();
+    div()
+        .id(id)
+        .debug_selector(move || sel.clone())
+        .flex_none()
+        .px(px(12.))
+        .py(px(6.))
+        .rounded(px(6.))
+        .text_size(px(12.))
+        .cursor_pointer()
+        .border_1()
+        .when(on, |d| d.bg(accent_soft()).border_color(accent()).text_color(text()))
+        .when(!on, |d| d.border_color(line()).text_color(text_dim()).hover(|s| s.bg(bg_hover())))
+        .child(label.into())
+}
+
+fn stat(label: &'static str, value: String) -> impl IntoElement {
+    div()
+        .flex()
+        .justify_between()
+        .text_size(px(13.))
+        .child(div().text_color(text_dim()).child(label))
+        .child(div().child(value))
+}
+
+pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
+    shell.sync_settings_inputs(cx);
+    let profile = shell.data.profile().clone();
+    let state = crate::mods::load_state();
+    let active = state.get("profiles").and_then(Value::as_array).and_then(|l| l.iter().find(|p| xclient_core::js::or_empty(p.get("id")) == profile.id)).cloned().unwrap_or(Value::Null);
+    let owned = active.get("ownedIds").and_then(Value::as_array).map(Vec::len);
+    let enabled = profile.enabled.len();
+    let owned_count = owned.unwrap_or(enabled);
+
+    // Profiles
+    let mut chips = div().flex().flex_wrap().gap(px(8.));
+    for (i, p) in shell.data.profiles.iter().enumerate() {
+        chips = chips.child(chip(format!("settings-profile-{i}").into(), p.name.clone(), i == shell.data.active).on_click(cx.listener(move |this, _, _, cx| {
+            this.select_profile(i, cx);
+            let name = this.data.profile().name.clone();
+            this.status = format!("Switched to {name}").into();
+        })));
+    }
+    let many = shell.data.profiles.len() > 1;
+    let profiles = section("Profiles", "Each profile has its own enabled mods and resource packs. New profiles start blank; your other profiles keep what you already enabled.").child(
+        card()
+            .child(row_copy("Active profile", format!("{owned_count} mod/pack{} on this profile \u{b7} {enabled} enabled", if owned_count == 1 { "" } else { "s" })))
+            .child(chips)
+            .child(div().h(px(1.)).bg(line_subtle()))
+            .child(row_copy("Rename", "Display name for the active profile."))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(div().w(px(260.)).child(shell.settings.rename.clone()))
+                    .child(btn("settings-rename".into(), "Save", false, false).on_click(cx.listener(|this, _, _, cx| this.rename_active(cx)))),
+            )
+            .child(div().h(px(1.)).bg(line_subtle()))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(btn("settings-new-profile".into(), "New profile", true, false).on_click(cx.listener(|this, _, _, cx| this.create_profile(cx))))
+                    .child(btn("settings-duplicate".into(), "Duplicate", false, false).on_click(cx.listener(|this, _, _, cx| this.duplicate_profile(cx))))
+                    .child(div().when(!many, |d| d.opacity(0.4)).child(btn("settings-delete".into(), "Delete", false, true).on_click(cx.listener(move |this, _, _, cx| {
+                        if many {
+                            this.delete_profile(cx);
+                        }
+                    })))),
+            ),
+    );
+
+    // Java memory
+    let current = profile.memory_gb.round() as u32;
+    let mut options: Vec<u32> = MEMORY_OPTIONS.to_vec();
+    if !options.contains(&current) {
+        options.push(current);
+        options.sort();
+    }
+    let mut mem = div().flex().flex_wrap().gap(px(8.));
+    for gb in options {
+        mem = mem.child(chip(format!("settings-memory-{gb}").into(), format!("{gb} GB"), gb == current).on_click(cx.listener(move |this, _, _, cx| this.set_memory(gb, cx))));
+    }
+    let memory = section("Java memory", "How much RAM Minecraft can use when you hit Play (saved per profile).").child(
+        card()
+            .child(row_copy("Maximum allocation", "Recommended 4 to 8 GB for most mod packs. Don't set more than your PC has free."))
+            .child(mem)
+            .child(note(format!("Current: {} GB max \u{b7} min auto-set on launch", xclient_core::js::number_to_string(profile.memory_gb)))),
+    );
+
+    // Custom launch arguments
+    let mut launch = card();
+    for (i, (_, label, _, help)) in LAUNCH_FIELDS.iter().enumerate() {
+        launch = launch.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(*label))
+                .child(shell.settings.fields[i].clone())
+                .child(note(*help)),
+        );
+    }
+    let launch = section("Custom launch arguments", "Advanced JVM and process options for this profile, like the launch settings in MultiMC. Saved per profile.").child(launch.child(note("Press Right Shift anytime to open the X Client mod menu (Live HUDs + quick-add mods). Also works with Ctrl+Shift+M or Shift+F8.")));
+
+    // Game folder
+    let dir = crate::data::app_data().to_string_lossy().into_owned();
+    let folder = section("Game folder", "X Client stores mods, resource packs, and saves here.").child(
+        card().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(div().min_w_0().child(row_copy("Instance directory", dir.clone())))
+                .child(btn("settings-open-folder".into(), "Open", false, false).on_click(cx.listener(move |_, _, _, _| {
+                    use std::os::windows::process::CommandExt;
+                    let _ = std::process::Command::new("explorer.exe").arg(&dir).creation_flags(0x0800_0000).spawn();
+                }))),
+        ),
+    );
+
+    // Active profile details
+    let details = section("Active profile details", "Version and loader can also be changed from the top bar.").child(
+        card()
+            .child(stat("Name", profile.name.clone()))
+            .child(stat("Minecraft", profile.mc_version.clone()))
+            .child(stat("Loader", profile.loader.clone()))
+            .child(stat("Memory", format!("{} GB", xclient_core::js::number_to_string(profile.memory_gb))))
+            .child(stat("Content on profile", owned_count.to_string())),
+    );
+
+    div()
+        .id("settings-page")
+        .debug_selector(|| "settings-page".into())
+        .flex()
+        .flex_col()
+        .gap(px(24.))
+        .max_w(px(720.))
+        .pb(px(24.))
+        .child(profiles)
+        .child(memory)
+        .child(launch)
+        .child(folder)
+        .child(details)
+}

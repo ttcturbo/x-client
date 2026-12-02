@@ -52,7 +52,7 @@ fn outdated(row: &Value) -> bool {
     js::or_empty(row.get("status")) == "update" && !(!from.is_empty() && from == to)
 }
 
-fn load_state() -> Value {
+pub(crate) fn load_state() -> Value {
     launcher_store::load_launcher_state(&data::app_data()).unwrap_or(Value::Null)
 }
 

@@ -20,6 +20,7 @@ mod mods;
 mod packs;
 mod play;
 mod screenshots;
+mod settings;
 mod shaders;
 mod shell;
 mod theme;
