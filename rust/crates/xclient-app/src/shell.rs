@@ -67,6 +67,9 @@ pub struct Shell {
     pub logs: crate::logs::LogsState,
     pub mods: crate::mods::ModsState,
     pub shaders: crate::shaders::ShadersState,
+    pub browse: crate::browse::BrowseState,
+    /// The top bar's search box (Browse Mods, My Mods, Resource Packs).
+    pub search: gpui::Entity<crate::input::TextInput>,
 }
 
 impl Shell {
@@ -77,6 +80,13 @@ impl Shell {
         if !smoke && !cfg!(test) {
             crate::game::install(&dir.to_string_lossy(), inbox.clone());
         }
+        let search = cx.new(|cx| crate::input::TextInput::new("Search mods\u{2026}", cx));
+        cx.subscribe(&search, |_, _, ev: &crate::input::InputEvent, cx| {
+            if matches!(ev, crate::input::InputEvent::Changed) {
+                cx.notify();
+            }
+        })
+        .detach();
         let mut me = Self {
             page: Page::Play,
             data,
@@ -92,6 +102,8 @@ impl Shell {
             logs: crate::logs::LogsState::load(),
             mods: Default::default(),
             shaders: crate::shaders::ShadersState::new(cx),
+            browse: Default::default(),
+            search,
         };
         me.load_servers(cx);
         me.watch_inbox(window, cx);
@@ -342,6 +354,15 @@ impl Shell {
                 .child(div().text_color(text_mute()).text_size(px(10.)).child("\u{25be}"))
         };
         let title = if self.page == Page::Play { "" } else { self.page.label() };
+        let searchable = matches!(self.page, Page::Browse | Page::Library | Page::Resources);
+        if searchable {
+            let hint = match self.page {
+                Page::Resources => "Search resource packs\u{2026}",
+                Page::Library => "Search my mods\u{2026}",
+                _ => "Search mods\u{2026}",
+            };
+            self.search.update(cx, |i, _| i.set_placeholder(hint));
+        }
         let mut bar = div()
             .relative()
             .h(px(52.))
@@ -356,6 +377,7 @@ impl Shell {
                 div()
                     .flex()
                     .gap(px(8.))
+                    .children(searchable.then(|| div().w(px(240.)).child(self.search.clone())))
                     .child(pill("pill-profile", "Profile", p.name.clone()).debug_selector(|| "pill-profile".into()).cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                         this.profile_menu = !this.profile_menu;
                         cx.notify();
@@ -434,6 +456,7 @@ impl Shell {
             Page::Logs => crate::logs::render(self, cx).into_any_element(),
             Page::Library => crate::mods::render(self, cx).into_any_element(),
             Page::Shaders => crate::shaders::render(self, cx).into_any_element(),
+            Page::Browse => crate::browse::render(self, cx).into_any_element(),
             Page::About => crate::about::render().into_any_element(),
             Page::Packs => crate::packs::render(self, crate::packs::Kind::ModPack, cx).into_any_element(),
             Page::Resources => crate::packs::render(self, crate::packs::Kind::ResourcePack, cx).into_any_element(),
@@ -612,6 +635,30 @@ mod tests {
         });
         cx.run_until_parked();
         assert!(cx.debug_bounds("shader-off").is_some(), "Shaders page drawn");
+
+        // Browse Mods: a curated (non-Modrinth) entry joins the profile without a download.
+        shell.update(cx, |s, cx| {
+            s.navigate(Page::Browse, cx);
+            s.install_catalog_mod(
+                crate::browse::CatalogMod { id: "cf-jei".into(), slug: "jei".into(), title: "Just Enough Items (JEI)".into(), source: "curseforge".into(), kind: "mod".into(), ..Default::default() },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.status.as_ref(), "Added Just Enough Items (JEI)"));
+        let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
+        assert!(saved["library"].as_array().unwrap().iter().any(|i| i["id"] == "cf-jei" && i["loader"] == "fabric"));
+        assert!(saved["profiles"][0]["ownedIds"].as_array().unwrap().iter().any(|v| v == "cf-jei"));
+        assert!(cx.debug_bounds("source-modrinth").is_some(), "Browse drawn");
+        // The top bar search box shows on this page and filters My Mods.
+        shell.update(cx, |s, cx| {
+            s.search.update(cx, |i, cx| i.set_text("jei", cx));
+            s.navigate(Page::Library, cx);
+        });
+        cx.run_until_parked();
+        shell.update(cx, |s, cx| {
+            s.search.update(cx, |i, cx| i.set_text("", cx));
+        });
 
         shell.update(cx, |s, cx| s.navigate(Page::About, cx));
         cx.run_until_parked();

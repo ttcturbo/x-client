@@ -1,0 +1,418 @@
+[
+ {
+  "id": "cf-jei",
+  "slug": "jei",
+  "title": "Just Enough Items (JEI)",
+  "description": "Item and recipe browser overlay. An essential client utility.",
+  "source": "curseforge",
+  "categories": [
+   "cf-map-info",
+   "cf-storage"
+  ],
+  "downloads": 312000000,
+  "versions": [
+   "1.21.1",
+   "1.20.1",
+   "1.19.2",
+   "1.16.5"
+  ],
+  "loaders": [
+   "forge",
+   "neoforge",
+   "fabric"
+  ],
+  "clientSide": "required",
+  "author": "mezz"
+ },
+ {
+  "id": "cf-jade",
+  "slug": "jade",
+  "title": "Jade",
+  "description": "Shows what you are looking at: blocks, entities and fluids.",
+  "source": "curseforge",
+  "categories": [
+   "cf-map-info"
+  ],
+  "downloads": 89000000,
+  "versions": [
+   "1.21.1",
+   "1.21",
+   "1.20.1"
+  ],
+  "loaders": [
+   "forge",
+   "neoforge",
+   "fabric"
+  ],
+  "clientSide": "required",
+  "author": "Snownee"
+ },
+ {
+  "id": "cf-oculus",
+  "slug": "oculus",
+  "title": "Oculus",
+  "description": "Shader support for Forge with Iris-compatible rendering.",
+  "source": "curseforge",
+  "categories": [
+   "cf-performance",
+   "cf-cosmetic"
+  ],
+  "downloads": 42000000,
+  "versions": [
+   "1.20.1",
+   "1.19.2"
+  ],
+  "loaders": [
+   "forge"
+  ],
+  "clientSide": "required",
+  "author": "Asek3"
+ },
+ {
+  "id": "cf-rubidium",
+  "slug": "embeddium",
+  "title": "Embeddium",
+  "description": "Sodium-based performance fork for Forge / NeoForge clients.",
+  "source": "curseforge",
+  "categories": [
+   "cf-performance"
+  ],
+  "downloads": 55000000,
+  "versions": [
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "forge",
+   "neoforge"
+  ],
+  "clientSide": "required",
+  "author": "embeddedt"
+ },
+ {
+  "id": "cf-xaeros",
+  "slug": "xaeros-minimap",
+  "title": "Xaero's Minimap",
+  "description": "Client minimap with waypoints, entities, and cave mode.",
+  "source": "curseforge",
+  "categories": [
+   "cf-map-info"
+  ],
+  "downloads": 180000000,
+  "versions": [
+   "1.21.1",
+   "1.20.1",
+   "1.19.2",
+   "1.16.5"
+  ],
+  "loaders": [
+   "forge",
+   "fabric"
+  ],
+  "clientSide": "required",
+  "author": "xaero96"
+ },
+ {
+  "id": "cf-cosmetics",
+  "slug": "cosmetic-armor",
+  "title": "Cosmetic Armor Reworked",
+  "description": "Wear armor for looks only. A purely cosmetic client layer.",
+  "source": "curseforge",
+  "categories": [
+   "cf-cosmetic",
+   "cf-armor"
+  ],
+  "downloads": 28000000,
+  "versions": [
+   "1.20.1",
+   "1.19.2"
+  ],
+  "loaders": [
+   "forge"
+  ],
+  "clientSide": "optional",
+  "author": "LainMI"
+ },
+ {
+  "id": "cf-journeymap",
+  "slug": "journeymap",
+  "title": "JourneyMap",
+  "description": "Real-time in-game maps from a classic mapping suite.",
+  "source": "curseforge",
+  "categories": [
+   "cf-map-info"
+  ],
+  "downloads": 210000000,
+  "versions": [
+   "1.21.1",
+   "1.20.1",
+   "1.19.2"
+  ],
+  "loaders": [
+   "forge",
+   "fabric",
+   "neoforge"
+  ],
+  "clientSide": "required",
+  "author": "Techbrew"
+ },
+ {
+  "id": "cf-appleskin",
+  "slug": "appleskin",
+  "title": "AppleSkin",
+  "description": "Food and hunger HUD overlays for quality of life.",
+  "source": "curseforge",
+  "categories": [
+   "cf-map-info"
+  ],
+  "downloads": 95000000,
+  "versions": [
+   "1.21.1",
+   "1.20.1",
+   "1.19.2"
+  ],
+  "loaders": [
+   "forge",
+   "fabric",
+   "neoforge"
+  ],
+  "clientSide": "required",
+  "author": "squeek502"
+ },
+ {
+  "id": "fb-api",
+  "slug": "fabric-api",
+  "title": "Fabric API",
+  "description": "Core hooks for Fabric mods. Most Fabric mods need it.",
+  "source": "fabric",
+  "categories": [
+   "fb-api"
+  ],
+  "downloads": 450000000,
+  "versions": [
+   "1.21.4",
+   "1.21.1",
+   "1.20.1",
+   "1.19.2"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "clientSide": "optional",
+  "author": "modmuss50"
+ },
+ {
+  "id": "fb-sodium",
+  "slug": "sodium",
+  "title": "Sodium",
+  "description": "Modern rendering engine with big FPS gains.",
+  "source": "fabric",
+  "categories": [
+   "fb-sodium"
+  ],
+  "downloads": 120000000,
+  "versions": [
+   "1.21.4",
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "clientSide": "required",
+  "author": "JellySquid"
+ },
+ {
+  "id": "fb-lithium",
+  "slug": "lithium",
+  "title": "Lithium",
+  "description": "Game logic optimizer for smoother ticks and less CPU use.",
+  "source": "fabric",
+  "categories": [
+   "fb-sodium"
+  ],
+  "downloads": 85000000,
+  "versions": [
+   "1.21.4",
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "clientSide": "required",
+  "author": "JellySquid"
+ },
+ {
+  "id": "fb-ferritecore",
+  "slug": "ferrite-core",
+  "title": "FerriteCore",
+  "description": "Cuts Minecraft memory use so more RAM stays free for FPS.",
+  "source": "fabric",
+  "categories": [
+   "fb-sodium"
+  ],
+  "downloads": 70000000,
+  "versions": [
+   "1.21.4",
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "fabric",
+   "forge",
+   "neoforge"
+  ],
+  "clientSide": "optional",
+  "author": "malte0811"
+ },
+ {
+  "id": "fb-entityculling",
+  "slug": "entityculling",
+  "title": "Entity Culling",
+  "description": "Skips drawing entities you cannot see. Big FPS gain in towns.",
+  "source": "fabric",
+  "categories": [
+   "fb-sodium"
+  ],
+  "downloads": 55000000,
+  "versions": [
+   "1.21.4",
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "fabric",
+   "forge",
+   "neoforge"
+  ],
+  "clientSide": "required",
+  "author": "tr7zw"
+ },
+ {
+  "id": "fb-iris",
+  "slug": "iris",
+  "title": "Iris Shaders",
+  "description": "Shader packs on Fabric and Quilt, works with Sodium.",
+  "source": "fabric",
+  "categories": [
+   "fb-sodium",
+   "fb-visual"
+  ],
+  "downloads": 78000000,
+  "versions": [
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "fabric",
+   "quilt"
+  ],
+  "clientSide": "required",
+  "author": "IMS212"
+ },
+ {
+  "id": "fb-lambdabettergrass",
+  "slug": "lambdabettergrass",
+  "title": "LambdaBetterGrass",
+  "description": "Connected grass and snow visuals, client-side only.",
+  "source": "fabric",
+  "categories": [
+   "fb-visual"
+  ],
+  "downloads": 12000000,
+  "versions": [
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "clientSide": "required",
+  "author": "LambdAurora"
+ },
+ {
+  "id": "fb-modmenu",
+  "slug": "modmenu",
+  "title": "Mod Menu",
+  "description": "In-game mod list and config access for Fabric clients.",
+  "source": "fabric",
+  "categories": [
+   "fb-hud",
+   "fb-controls"
+  ],
+  "downloads": 140000000,
+  "versions": [
+   "1.21.4",
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "fabric",
+   "quilt"
+  ],
+  "clientSide": "required",
+  "author": "Prospector"
+ },
+ {
+  "id": "fb-continuity",
+  "slug": "continuity",
+  "title": "Continuity",
+  "description": "Adds connected textures support for resource packs.",
+  "source": "fabric",
+  "categories": [
+   "fb-visual"
+  ],
+  "downloads": 35000000,
+  "versions": [
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "clientSide": "required",
+  "author": "Pepper_Bell"
+ },
+ {
+  "id": "fb-sound",
+  "slug": "sound-physics-remastered",
+  "title": "Sound Physics Remastered",
+  "description": "Realistic reverb and sound occlusion.",
+  "source": "fabric",
+  "categories": [
+   "fb-audio"
+  ],
+  "downloads": 18000000,
+  "versions": [
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "fabric",
+   "forge"
+  ],
+  "clientSide": "required",
+  "author": "sonicether"
+ },
+ {
+  "id": "fb-controlify",
+  "slug": "controlify",
+  "title": "Controlify",
+  "description": "Modern controller support with on-screen guides.",
+  "source": "fabric",
+  "categories": [
+   "fb-controls"
+  ],
+  "downloads": 9000000,
+  "versions": [
+   "1.21.1",
+   "1.20.1"
+  ],
+  "loaders": [
+   "fabric"
+  ],
+  "clientSide": "required",
+  "author": "isXander"
+ }
+]

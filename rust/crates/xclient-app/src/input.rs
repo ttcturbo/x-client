@@ -35,6 +35,12 @@ impl TextInput {
         Self { text: String::new(), cursor: 0, all_selected: false, placeholder: placeholder.into(), focus: cx.focus_handle() }
     }
 
+    pub fn set_placeholder(&mut self, text: &str) {
+        if self.placeholder.as_ref() != text {
+            self.placeholder = text.to_string().into();
+        }
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }

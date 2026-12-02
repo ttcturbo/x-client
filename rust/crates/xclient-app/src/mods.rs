@@ -430,7 +430,12 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     page = page.child(drop_zone("import-mods", "mod", "Import client mods", "Add .jar files from anywhere: Fabric, Forge, or NeoForge client mods.".into(), cx));
     page = page.child(update_bar(shell, cx));
 
-    let mods: Vec<Item> = all.into_iter().filter(|i| i.kind == "mod").collect();
+    let query = shell.search.read(cx).text().to_string();
+    let all_mods: Vec<Item> = all.into_iter().filter(|i| i.kind == "mod").collect();
+    let mods: Vec<Item> = all_mods.iter().filter(|i| library::matches(i, &query, true)).cloned().collect();
+    if !all_mods.is_empty() && mods.is_empty() {
+        return page.child(div().p(px(24.)).text_size(px(13.)).text_color(text_mute()).child(format!("No mods match \u{201c}{}\u{201d}.", query.trim())));
+    }
     if mods.is_empty() {
         return page.child(
             div()

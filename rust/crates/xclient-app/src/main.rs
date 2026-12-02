@@ -7,6 +7,7 @@
 //! `XCLIENT_APPDATA=<dir>` points it at a copy of `%APPDATA%` instead of the real one.
 
 mod about;
+mod browse;
 mod actions;
 mod applog;
 mod data;

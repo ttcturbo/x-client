@@ -62,7 +62,13 @@ pub fn render(shell: &mut Shell, kind: Kind, cx: &mut Context<Shell>) -> impl In
         }
     };
 
-    let items: Vec<Item> = all.into_iter().filter(|i| i.kind == kind.key()).collect();
+    let of_kind: Vec<Item> = all.into_iter().filter(|i| i.kind == kind.key()).collect();
+    // Only Resource Packs has the search box (the React page passes no query for mod packs).
+    let query = if kind == Kind::ResourcePack { shell.search.read(cx).text().to_string() } else { String::new() };
+    let items: Vec<Item> = of_kind.iter().filter(|i| crate::library::matches(i, &query, false)).cloned().collect();
+    if !of_kind.is_empty() && items.is_empty() {
+        return page.child(div().p(px(24.)).text_size(px(13.)).text_color(text_mute()).child(format!("Nothing matches \u{201c}{}\u{201d}.", query.trim())));
+    }
     if items.is_empty() {
         return page.child(
             div()

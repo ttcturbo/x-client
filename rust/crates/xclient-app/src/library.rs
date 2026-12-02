@@ -4,6 +4,7 @@
 //! pointing items at their updated files.
 
 use serde_json::{Value, json};
+use xclient_core::js;
 
 #[derive(Clone, Debug, Default)]
 pub struct Item {
@@ -291,6 +292,167 @@ pub fn keep_paths(state: &Value, ids_to_update: &[String], to: &str) -> Vec<Stri
         .collect()
 }
 
+/// The search box: every word list of `fields` joined, lowercased, contains the query.
+/// LibraryView searches title, description, file, source, loader and version; ImportZone the
+/// first four.
+pub fn matches(item: &Item, query: &str, with_loader_and_version: bool) -> bool {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    let mut fields = vec![&item.title, &item.description, &item.file_name, &item.source];
+    if with_loader_and_version {
+        fields.push(&item.loader);
+        fields.push(&item.version);
+    }
+    fields.into_iter().filter(|x| !x.is_empty()).map(|x| x.as_str()).collect::<Vec<_>>().join(" ").to_lowercase().contains(&q)
+}
+
+/// fileBaseName: the file name, lowercased (from the path when there's no name).
+fn file_base_name(path: &str, name: &str) -> String {
+    if !name.is_empty() {
+        return name.to_lowercase();
+    }
+    path.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase()
+}
+
+/// jarFamilyKey: libraries that ship under changing file names are one item.
+fn jar_family_key(file_name: &str) -> &'static str {
+    let n = file_name.to_lowercase();
+    let n = n.strip_suffix(".jar").unwrap_or(&n);
+    if n.is_empty() {
+        return "";
+    }
+    for (prefix, key) in [("fabric-api", "fabric-api"), ("fabric-language-kotlin", "fabric-language-kotlin"), ("creativecore", "creativecore"), ("mru-", "mru"), ("cloth-config", "cloth-config"), ("architectury", "architectury")] {
+        if n.starts_with(prefix) {
+            return key;
+        }
+    }
+    if n == "mru" { "mru" } else { "" }
+}
+
+/// existingItemForDownload: the library row a downloaded file belongs to, if any.
+fn existing_for_download(lib: &[Value], project_id: &str, file_name: &str, file_path: &str) -> Option<String> {
+    if !project_id.is_empty() {
+        let mr = format!("mr-{project_id}");
+        if let Some(i) = lib.iter().find(|i| s(i, "id") == mr) {
+            return Some(s(i, "id"));
+        }
+    }
+    let name = file_base_name(file_path, file_name);
+    if !name.is_empty()
+        && let Some(i) = lib.iter().find(|i| file_base_name(&s(i, "filePath"), &s(i, "fileName")) == name)
+    {
+        return Some(s(i, "id"));
+    }
+    let family = jar_family_key(if file_name.is_empty() { &name } else { file_name });
+    if family.is_empty() {
+        return None;
+    }
+    lib.iter()
+        .find(|i| {
+            let n = s(i, "fileName");
+            let n = if n.is_empty() { file_base_name(&s(i, "filePath"), "") } else { n };
+            jar_family_key(&n) == family
+        })
+        .map(|i| s(i, "id"))
+}
+
+/// The first part of installMod: the item joins the library (once) and the profile owns and
+/// enables it, before anything is downloaded.
+#[allow(clippy::too_many_arguments)]
+pub fn add_catalog_entry(state: &mut Value, id: &str, title: &str, source: &str, kind: &str, mc: &str, loader: &str, description: &str, now_ms: f64) {
+    let known = library(state).iter().any(|i| s(i, "id") == id);
+    if !known && let Value::Object(m) = state {
+        let mut entry = json!({ "id": id, "title": title, "source": source, "kind": kind, "version": mc, "description": description, "addedAt": now_ms });
+        if kind != "resourcepack" {
+            entry["loader"] = json!(loader);
+        }
+        if let Some(a) = m.entry("library").or_insert_with(|| json!([])).as_array_mut() {
+            a.insert(0, entry);
+        }
+    }
+    add_to_active_profile(state, &[id.to_string()]);
+}
+
+/// addToActiveProfile(ids, enable): owned and enabled, once each.
+pub fn add_to_active_profile(state: &mut Value, new: &[String]) {
+    let Some(p) = active_profile_mut(state) else { return };
+    let v = Value::Object(p.clone());
+    let (mut owned, mut enabled) = (ids(&v, "ownedIds"), ids(&v, "enabledIds"));
+    for id in new.iter().filter(|i| !i.is_empty()) {
+        if !owned.contains(id) {
+            owned.push(id.clone());
+        }
+        if !enabled.contains(id) {
+            enabled.push(id.clone());
+        }
+    }
+    set_ids(p, "ownedIds", owned);
+    set_ids(p, "enabledIds", enabled);
+}
+
+/// The second part of installMod, after a Modrinth download: the mod's row points at its jar, its
+/// dependencies become (or update) library rows, and the profile owns them all. `files` are the
+/// download's files (each `{ filePath, fileName, projectId, title, isDependency }`).
+pub fn apply_download(state: &mut Value, mod_id: &str, mod_title: &str, mc: &str, loader: &str, file_path: &str, file_name: &str, files: &[Value], now_ms: f64) {
+    let deps: Vec<&Value> = files.iter().filter(|f| js::truthy(f.get("isDependency"))).collect();
+    let before: Vec<Value> = library(state).to_vec();
+    let mut claim = vec![mod_id.to_string()];
+    for f in &deps {
+        let found = existing_for_download(&before, &s(f, "projectId"), &s(f, "fileName"), &s(f, "filePath"));
+        let id = found.unwrap_or_else(|| if s(f, "projectId").is_empty() { String::new() } else { format!("mr-{}", s(f, "projectId")) });
+        if !id.is_empty() && !claim.contains(&id) {
+            claim.push(id);
+        }
+    }
+    if let Some(lib) = state.get_mut("library").and_then(Value::as_array_mut) {
+        for i in lib.iter_mut() {
+            if s(i, "id") == mod_id
+                && let Some(o) = i.as_object_mut()
+            {
+                o.insert("filePath".into(), json!(file_path));
+                if !file_name.is_empty() {
+                    o.insert("fileName".into(), json!(file_name));
+                }
+            }
+        }
+        for f in &deps {
+            if let Some(id) = existing_for_download(lib, &s(f, "projectId"), &s(f, "fileName"), &s(f, "filePath")) {
+                for i in lib.iter_mut().filter(|i| s(i, "id") == id) {
+                    if let Some(o) = i.as_object_mut() {
+                        if !s(f, "filePath").is_empty() {
+                            o.insert("filePath".into(), json!(s(f, "filePath")));
+                        }
+                        if !s(f, "fileName").is_empty() {
+                            o.insert("fileName".into(), json!(s(f, "fileName")));
+                        }
+                    }
+                }
+                continue;
+            }
+            let pid = s(f, "projectId");
+            if pid.is_empty() {
+                continue;
+            }
+            let id = format!("mr-{pid}");
+            if lib.iter().any(|i| s(i, "id") == id) {
+                continue;
+            }
+            let title = [s(f, "title"), s(f, "fileName"), id.clone()].into_iter().find(|t| !t.is_empty()).unwrap_or_default();
+            lib.insert(
+                0,
+                json!({
+                    "id": id, "title": title, "source": "modrinth", "kind": "mod", "version": mc, "loader": loader,
+                    "filePath": s(f, "filePath"), "fileName": s(f, "fileName"),
+                    "description": format!("Required by {mod_title}"), "addedAt": now_ms,
+                }),
+            );
+        }
+    }
+    add_to_active_profile(state, &claim);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,5 +534,44 @@ mod tests {
         // Nothing to take from the pack: the profile stays as it was.
         apply_modpack_result(&mut st, &id, "x", r"C:\lib\F.mrpack", "", "", "", "");
         assert_eq!(st["profiles"][0]["mcVersion"], "1.21.1");
+    }
+
+    #[test]
+    fn catalog_install_claims_dependencies() {
+        let mut st = state();
+        add_catalog_entry(&mut st, "mr-lithium", "Lithium", "modrinth", "mod", "1.21.4", "fabric", "Fast", 1.0);
+        assert_eq!(st["library"][0]["id"], "mr-lithium");
+        assert!(ids(&st["profiles"][0], "enabledIds").contains(&"mr-lithium".to_string()));
+        // Again: no second row.
+        add_catalog_entry(&mut st, "mr-lithium", "Lithium", "modrinth", "mod", "1.21.4", "fabric", "Fast", 2.0);
+        assert_eq!(st["library"].as_array().unwrap().iter().filter(|i| i["id"] == "mr-lithium").count(), 1);
+        let files = vec![
+            json!({ "filePath": r"C:liblithium.jar", "fileName": "lithium.jar", "isDependency": false }),
+            json!({ "filePath": r"C:libabric-api-0.1.jar", "fileName": "fabric-api-0.1.jar", "projectId": "P7dR8mSH", "title": "Fabric API", "isDependency": true }),
+            json!({ "filePath": r"C:libiris-new.jar", "fileName": "iris.jar", "projectId": "zzz", "isDependency": true }),
+        ];
+        apply_download(&mut st, "mr-lithium", "Lithium", "1.21.4", "fabric", r"C:liblithium.jar", "lithium.jar", &files, 3.0);
+        let lib = st["library"].as_array().unwrap();
+        let get = |id: &str| lib.iter().find(|i| i["id"] == id).cloned().unwrap();
+        assert_eq!(get("mr-lithium")["fileName"], "lithium.jar");
+        assert_eq!(get("mr-P7dR8mSH")["description"], "Required by Lithium");
+        // iris.jar is a file the library already has under mr-iris: updated, not duplicated.
+        assert_eq!(get("mr-iris")["filePath"], r"C:libiris-new.jar");
+        assert!(!lib.iter().any(|i| i["id"] == "mr-zzz"));
+        let enabled = ids(&st["profiles"][0], "enabledIds");
+        assert!(enabled.contains(&"mr-P7dR8mSH".to_string()) && enabled.contains(&"mr-iris".to_string()));
+        // A new fabric-api build maps onto the same library family.
+        assert_eq!(existing_for_download(lib, "", "fabric-api-0.2.jar", ""), Some("mr-P7dR8mSH".to_string()));
+    }
+
+    #[test]
+    fn search_box() {
+        let items = active_items(&state());
+        assert!(matches(&items[0], "  SOD ", true));
+        assert!(matches(&items[0], "modrinth", true));
+        assert!(!matches(&items[0], "iris", true));
+        let mut x = items[0].clone();
+        x.loader = "fabric".into();
+        assert!(matches(&x, "fabric", true) && !matches(&x, "fabric", false));
     }
 }
