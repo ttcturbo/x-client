@@ -174,7 +174,7 @@ impl Shell {
         .detach();
     }
 
-    fn launch_done(&mut self, r: &Value, cx: &mut Context<Self>) {
+    pub(crate) fn launch_done(&mut self, r: &Value, cx: &mut Context<Self>) {
         self.launching = false;
         self.status = SharedString::from(js::or_empty(r.get("message")));
         let t = |k: &str| js::truthy(r.get(k));
@@ -184,6 +184,15 @@ impl Shell {
             applog::info(&line)
         } else {
             applog::warn(&line)
+        }
+        if t("needsJavaDownload") {
+            // Ask first (the Play page shows the question), then Play runs again by itself.
+            let major = js::to_number(r.get("javaMajor"));
+            let major = if major.is_finite() && major > 0.0 { major as u32 } else { 21 };
+            let label = js::or_empty(r.get("javaLabel"));
+            let label = if label.is_empty() { format!("Java {major}") } else { label };
+            self.settings.java_confirm = Some((major, label));
+            self.settings.play_after_java = true;
         }
         if t("secondInstance") || t("cancelled") || t("needsLogin") || t("needsJavaDownload") {
             self.page = Page::Play;

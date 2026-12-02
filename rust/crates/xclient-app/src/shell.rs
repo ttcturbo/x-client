@@ -937,6 +937,24 @@ mod tests {
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert!(s.skins.skins.is_empty(), "second click removes"));
 
+        // Play with no Java: the Play page asks, Cancel drops it, Download would start Play again after.
+        shell.update(cx, |s, cx| {
+            s.launching = true;
+            s.launch_done(&serde_json::json!({ "needsJavaDownload": true, "javaMajor": 25, "javaLabel": "Java 25", "message": "Java 25 is needed" }), cx);
+        });
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.page, Page::Play);
+            assert!(s.settings.play_after_java);
+            assert_eq!(s.settings.java_confirm.as_ref().map(|c| c.0), Some(25));
+        });
+        assert!(cx.debug_bounds("java-confirm-yes").is_some(), "Play page asks before downloading");
+        let b = cx.debug_bounds("java-confirm-no").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert!(s.settings.java_confirm.is_none() && !s.settings.play_after_java));
+        shell.update(cx, |s, cx| s.navigate(Page::Skins, cx));
+        cx.run_until_parked();
         // Browse SkinDex: a search shows results (paged, no duplicates) with Save buttons.
         let b = cx.debug_bounds("dex-search").expect("search drawn");
         cx.simulate_click(b.center(), Modifiers::none());

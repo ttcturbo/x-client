@@ -45,6 +45,8 @@ pub struct SettingsState {
     pub java_progress: (f64, String),
     /// A download waiting for "Download" / "Cancel": (major, label).
     pub java_confirm: Option<(u32, String)>,
+    /// Play was blocked on a missing Java: start it again once the download finishes.
+    pub play_after_java: bool,
 }
 
 impl SettingsState {
@@ -68,7 +70,7 @@ impl SettingsState {
             fields.push(input);
         }
         let import = cx.new(|cx| TextInput::new("Paste a short code (e.g. XSH3USDLZ02)", cx));
-        Self { rename, fields, synced: String::new(), generation: 0, import, share_code: None, share_busy: false, java: None, java_for: String::new(), sys: None, sys_busy: false, java_busy: false, java_progress: (0.0, String::new()), java_confirm: None }
+        Self { rename, fields, synced: String::new(), generation: 0, import, share_code: None, share_busy: false, java: None, java_for: String::new(), sys: None, sys_busy: false, java_busy: false, java_progress: (0.0, String::new()), java_confirm: None, play_after_java: false }
     }
 }
 
@@ -504,10 +506,16 @@ impl Shell {
             finished.store(true, std::sync::atomic::Ordering::Relaxed);
             let _ = this.update(cx, |this, cx| {
                 this.settings.java_busy = false;
+                let ok = r.is_ok();
                 this.status = match r {
                     Ok(v) => js::or_empty(v.get("message")).into(),
                     Err(e) => e.into(),
                 };
+                if ok && std::mem::take(&mut this.settings.play_after_java) {
+                    crate::applog::info("java ready, starting Play again");
+                    this.play(cx);
+                }
+                this.settings.play_after_java &= ok;
                 crate::applog::info(&this.status);
                 this.refresh_java(cx);
                 cx.notify();
@@ -614,6 +622,50 @@ fn stat(label: &'static str, value: String) -> impl IntoElement {
         .text_size(px(13.))
         .child(div().text_color(text_dim()).child(label))
         .child(div().child(value))
+}
+
+/// The "Download Java?" question and the download's progress bar (empty when neither applies).
+/// Shown in Settings and, when Play needs a runtime, on the Play page.
+pub fn java_dialog(shell: &Shell, cx: &mut Context<Shell>) -> gpui::Div {
+    let mut out = div().flex().flex_col().gap(px(8.));
+    if let Some((major, label)) = shell.settings.java_confirm.clone() {
+        let l2 = label.clone();
+        out = out.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .p(px(12.))
+                .rounded(px(6.))
+                .bg(bg_elevated())
+                .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(format!("Download {label} into X Client?")))
+                .child(note("It installs under %AppData%\\.xclient\\runtime and is only used by this launcher."))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(btn("java-confirm-yes".into(), "Download", true, false).on_click(cx.listener(move |this, _, _, cx| this.download_java(major, l2.clone(), cx))))
+                        .child(btn("java-confirm-no".into(), "Cancel", false, false).on_click(cx.listener(|this, _, _, cx| {
+                            this.settings.java_confirm = None;
+                            this.settings.play_after_java = false;
+                            cx.notify();
+                        }))),
+                ),
+        );
+    }
+    if shell.settings.java_busy {
+        let (pct, msg) = shell.settings.java_progress.clone();
+        let pct = pct.clamp(0.0, 100.0);
+        out = out.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(div().h(px(6.)).w_full().rounded(px(3.)).bg(bg_elevated()).child(div().h_full().rounded(px(3.)).bg(accent()).w(gpui::relative((pct / 100.0) as f32))))
+                .child(div().flex().justify_between().text_size(px(12.)).text_color(text_dim()).child(if msg.is_empty() { "Downloading…".to_string() } else { msg }).child(format!("{}%", pct.round()))),
+        );
+    }
+    out
 }
 
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
@@ -797,42 +849,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             cx.notify();
         }))));
     }
-    if let Some((major, label)) = shell.settings.java_confirm.clone() {
-        let l2 = label.clone();
-        jcard = jcard.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .p(px(12.))
-                .rounded(px(6.))
-                .bg(bg_elevated())
-                .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(format!("Download {label} into X Client?")))
-                .child(note("It installs under %AppData%\\.xclient\\runtime and is only used by this launcher."))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(8.))
-                        .child(btn("java-confirm-yes".into(), "Download", true, false).on_click(cx.listener(move |this, _, _, cx| this.download_java(major, l2.clone(), cx))))
-                        .child(btn("java-confirm-no".into(), "Cancel", false, false).on_click(cx.listener(|this, _, _, cx| {
-                            this.settings.java_confirm = None;
-                            cx.notify();
-                        }))),
-                ),
-        );
-    }
-    if busy_java {
-        let (pct, msg) = shell.settings.java_progress.clone();
-        let pct = pct.clamp(0.0, 100.0);
-        jcard = jcard.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(div().h(px(6.)).w_full().rounded(px(3.)).bg(bg_elevated()).child(div().h_full().rounded(px(3.)).bg(accent()).w(gpui::relative((pct / 100.0) as f32))))
-                .child(div().flex().justify_between().text_size(px(12.)).text_color(text_dim()).child(if msg.is_empty() { "Downloading\u{2026}".to_string() } else { msg }).child(format!("{}%", pct.round()))),
-        );
-    }
+    jcard = jcard.child(java_dialog(shell, cx));
     jcard = jcard.child(div().h(px(1.)).bg(line_subtle())).child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Installed locally"));
     if installed.is_empty() {
         jcard = jcard.child(note("None yet. Play will ask to download one when needed."));

@@ -68,6 +68,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .child("Client"),
         )
         .child(div().text_size(px(14.)).text_color(text_dim()).max_w(px(320.)).child(sub))
+        .child(crate::settings::java_dialog(shell, cx))
         .child(
             div()
                 .flex()
