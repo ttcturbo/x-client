@@ -315,6 +315,25 @@ impl Shell {
         cx.notify();
     }
 
+    /// One FPS Boost switch; the core saves it and parks / applies what it must right away.
+    fn set_fps_boost(&mut self, key: &'static str, value: bool, cx: &mut Context<Self>) {
+        let app = data::app_data().to_string_lossy().into_owned();
+        let info = xclient_core::performance::save_settings(&app, &json!({ key: value }));
+        let on = |k: &str| info.get(k) != Some(&Value::Bool(false));
+        let parked = info["applied"]["parkedMods"].as_array().map_or(0, Vec::len);
+        self.status = match key {
+            "enabled" if info["enabled"] == true => "FPS Boost on. Settings apply the next time you Play".into(),
+            "enabled" if parked > 0 => format!("FPS Boost off. Removed {parked} performance mod(s) from the mods folder").into(),
+            "enabled" => "FPS Boost off. Using vanilla launch settings".into(),
+            "installPerfMods" if on("installPerfMods") && on("enabled") => "Performance mods on. The Sodium pack installs the next time you Play".into(),
+            "installPerfMods" if parked > 0 => format!("Performance mods off. Removed {parked} mod(s)").into(),
+            "installPerfMods" => "Performance mods off".into(),
+            _ => "FPS Boost settings saved".into(),
+        };
+        crate::applog::info(&self.status);
+        cx.notify();
+    }
+
     fn set_memory(&mut self, gb: u32, cx: &mut Context<Self>) {
         self.status = match self.edit_state(|st| library::set_profile_field(st, "memoryMaxGb", json!(gb))) {
             Ok(_) => format!("Memory set to {gb} GB").into(),
@@ -529,6 +548,38 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(div().flex().child(btn("settings-import".into(), if busy { "Importing\u{2026}" } else { "Import profile" }, true, false).on_click(cx.listener(|this, _, _, cx| this.import_code(cx)))));
     let share = section("Share profile code", "Export the active profile as a short code (about 10 to 15 characters) you can send to friends. They paste it here to import your version, loader, RAM, and mods list.").child(share_card);
 
+    // FPS Boost
+    let fps = xclient_core::performance::load_settings(&data::app_data().to_string_lossy());
+    let fps_on = |k: &str| fps.get(k) == Some(&Value::Bool(true));
+    let boost = fps_on("enabled");
+    let mut fps_card = card();
+    for (id, key, title, sub) in [
+        ("fps-enabled", "enabled", "FPS Boost", if boost { "On for every launch. Turn it off if you want vanilla video and Java settings" } else { "Off. Play uses only your profile Java args and in-game video settings" }),
+        ("fps-perf-mods", "installPerfMods", "Performance mods", "Auto-install Sodium, Lithium, FerriteCore, Entity Culling, ImmediatelyFast, BadOptimizations, and Dynamic FPS. Turning this off removes them right away."),
+        ("fps-video", "applyVideoSettings", "Competitive video settings", "VSync off, Fabulous graphics off, fast clouds, fewer particles, lower simulation distance. Your FPS cap and render distance are kept."),
+        ("fps-priority", "highPriority", "High priority instead of Above Normal", "FPS Boost already runs Minecraft at Above Normal and lowers the launcher. High gives it even more, but can cause stutter on some GPUs."),
+        ("fps-minimize", "minimizeLauncher", "Minimize launcher while playing", "Frees GPU/CPU from the X Client window until Minecraft closes."),
+    ] {
+        let value = fps_on(key);
+        let usable = key == "enabled" || boost;
+        let shown = value && (key == "enabled" || boost);
+        fps_card = fps_card.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(div().flex_1().min_w_0().child(row_copy(title, sub)))
+                .child(div().when(!usable, |d| d.opacity(0.4)).child(toggle(id, shown).on_click(cx.listener(move |this, _, _, cx| {
+                    if usable {
+                        this.set_fps_boost(key, !value, cx);
+                    }
+                })))),
+        );
+    }
+    let fps_section = section("FPS Boost", "Optional launch tweaks: Sodium performance pack, low-pause Java tuning, smoother camera settings, tuned Java GC, and process priority. Turning Performance mods off removes those jars from the mods folder immediately.")
+        .child(fps_card.child(note("Shader packs (Iris) will still cost FPS. FPS Boost limits Java to 40% of your PC's RAM (at least 4 GB) because using too much makes Windows stutter. Turn FPS Boost off to use more.")));
+
     // Java memory
     let current = profile.memory_gb.round() as u32;
     let mut options: Vec<u32> = MEMORY_OPTIONS.to_vec();
@@ -602,6 +653,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(accounts_section)
         .child(profiles)
         .child(share)
+        .child(fps_section)
         .child(memory)
         .child(launch)
         .child(folder)

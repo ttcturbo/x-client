@@ -703,7 +703,7 @@ mod tests {
 
         // Settings: memory, launch arguments, rename, and the profile buttons. The page is tall,
         // so give the window room for hit testing.
-        cx.simulate_resize(gpui::size(px(1280.), px(3000.)));
+        cx.simulate_resize(gpui::size(px(1280.), px(6000.)));
         shell.update(cx, |s, cx| s.navigate(Page::Settings, cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("settings-page").is_some(), "Settings drawn");
@@ -745,6 +745,28 @@ mod tests {
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert!(s.data.account.is_none()));
         std::fs::remove_file(&file).ok();
+
+        // FPS Boost: the master switch, performance mods and a plain switch.
+        shell.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        let perf = |k: &str| xclient_core::performance::load_settings(&dir.to_string_lossy())[k] == true;
+        assert!(perf("enabled") && perf("minimizeLauncher"));
+        for (id, status) in [
+            ("fps-enabled", "FPS Boost off. Using vanilla launch settings"),
+            ("fps-enabled", "FPS Boost on. Settings apply the next time you Play"),
+            ("fps-perf-mods", "Performance mods off"),
+            ("fps-perf-mods", "Performance mods on. The Sodium pack installs the next time you Play"),
+            ("fps-minimize", "FPS Boost settings saved"),
+        ] {
+            let b = cx.debug_bounds(id).expect(id);
+            cx.simulate_click(b.center(), Modifiers::none());
+            cx.run_until_parked();
+            shell.read_with(cx, |s, _| assert_eq!(s.status.as_ref(), status));
+        }
+        assert!(!perf("minimizeLauncher") && perf("enabled") && perf("installPerfMods"));
+        let b = cx.debug_bounds("fps-minimize").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
 
         // Privacy starts on (the default); Off then On again. The clock is the shared appearance file.
         let privacy = |dir: &std::path::Path| xclient_core::privacy::is_local_only(Some(dir));
