@@ -928,6 +928,23 @@ mod tests {
             assert_eq!(s.skins.previews.len(), s.skins.skins.len() + s.skins.capes.len(), "every card has a preview");
         });
         assert!(cx.debug_bounds("skin-card-0").is_some());
+        // 3D view: the viewer shows the skin, turning makes a new image, Reset goes back.
+        let first = shell.read_with(cx, |s, _| s.skins.v3.img.clone()).expect("viewer started with the first skin");
+        assert!(first.exists());
+        let b = cx.debug_bounds("skin-view-0").expect("3D view button");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        let b = cx.debug_bounds("v3-right").expect("turn button");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        let turned = shell.read_with(cx, |s, _| (s.skins.v3.img.clone().unwrap(), s.skins.v3.yaw));
+        assert_eq!(turned.1, 10, "340 + 30 wraps to 10");
+        assert_ne!(turned.0, first, "a new view is a new image");
+        assert!(turned.0.exists());
+        let b = cx.debug_bounds("v3-reset").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!((s.skins.v3.yaw, s.skins.v3.img.clone().unwrap()), (340, first.clone())));
         let b = cx.debug_bounds("skin-star-0").expect("star drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();

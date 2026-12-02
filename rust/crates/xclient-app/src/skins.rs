@@ -7,7 +7,7 @@ use crate::input::{InputEvent, TextInput};
 use crate::mods::{btn, note};
 use crate::shell::Shell;
 use crate::theme::*;
-use gpui::{Context, Entity, FontWeight, IntoElement, ObjectFit, PathPromptOptions, SharedString, div, img, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, IntoElement, ObjectFit, PathPromptOptions, SharedString, div, img, prelude::*, px};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -47,6 +47,29 @@ pub struct SkinsState {
     pub dex_note: String,
     /// Result preview images by item id.
     pub dex_previews: HashMap<String, PathBuf>,
+    /// The 3D character: what it shows and how it is turned.
+    pub v3: View3d,
+}
+
+pub struct View3d {
+    /// (skin PNG, slim arms) and the cape PNG being shown.
+    pub skin: Option<(PathBuf, bool)>,
+    pub cape: Option<PathBuf>,
+    pub show_cape: bool,
+    /// Degrees; turning snaps to 10 so a handful of images cover every view and are kept.
+    pub yaw: i32,
+    pub pitch: i32,
+    pub auto: bool,
+    pub drag_x: Option<f32>,
+    pub drag_y: Option<f32>,
+    pub img: Option<PathBuf>,
+    pub title: String,
+}
+
+impl Default for View3d {
+    fn default() -> Self {
+        Self { skin: None, cape: None, show_cape: true, yaw: 340, pitch: 10, auto: false, drag_x: None, drag_y: None, img: None, title: String::new() }
+    }
 }
 
 pub fn paths() -> cosmetics::Paths {
@@ -180,6 +203,99 @@ impl Shell {
         }
     }
 
+    /// The first time a skin exists, show the one you wear (or the first) with your cape.
+    fn v3_autostart(&mut self, cx: &mut Context<Self>) {
+        if self.skins.v3.skin.is_some() || self.skins.skins.is_empty() {
+            return;
+        }
+        let worn = crate::ui_prefs::get_str("equippedSkin");
+        let skin = self.skins.skins.iter().find(|s| s.id == worn).or_else(|| self.skins.skins.first()).cloned();
+        let cape = crate::ui_prefs::get_str("equippedCape");
+        self.skins.v3.cape = self.skins.capes.iter().find(|c| c.id == cape).map(|c| PathBuf::from(&c.file_path));
+        if let Some(sk) = skin {
+            self.v3_show(&sk, cx);
+        }
+    }
+
+    /// Show a skin (and the chosen cape) in the 3D view.
+    pub(crate) fn v3_show(&mut self, lib: &Lib, cx: &mut Context<Self>) {
+        self.skins.v3.skin = Some((PathBuf::from(&lib.file_path), lib.variant.eq_ignore_ascii_case("slim")));
+        self.skins.v3.title = lib.title.clone();
+        self.v3_render(cx);
+    }
+
+    fn v3_turn(&mut self, dyaw: i32, dpitch: i32, cx: &mut Context<Self>) {
+        let v = &mut self.skins.v3;
+        v.yaw = (v.yaw + dyaw).rem_euclid(360) / 10 * 10;
+        v.pitch = (v.pitch + dpitch).clamp(-30, 30) / 10 * 10;
+        self.v3_render(cx);
+    }
+
+    /// Draw the current view (a file per skin, cape and angle, made once) and show it.
+    pub(crate) fn v3_render(&mut self, cx: &mut Context<Self>) {
+        let v = &self.skins.v3;
+        let Some((skin, slim)) = v.skin.clone() else {
+            cx.notify();
+            return;
+        };
+        let cape = if v.show_cape { v.cape.clone() } else { None };
+        let (yaw, pitch) = (v.yaw, v.pitch);
+        let stamp = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        let key = format!(
+            "v3-{:016x}-{yaw}-{pitch}.png",
+            fnv(&format!("{}|{}|{slim}|{}|{}", skin.display(), stamp(&skin), cape.as_ref().map(|c| c.display().to_string()).unwrap_or_default(), cape.as_deref().map(stamp).unwrap_or(0)))
+        );
+        let dest = preview_dir().join(key);
+        let job = move || -> Option<PathBuf> {
+            if !dest.exists() {
+                let s = image::open(&skin).ok()?.to_rgba8();
+                let c = cape.as_ref().and_then(|p| image::open(p).ok()).map(|i| i.to_rgba8());
+                let out = crate::skin3d::render(&s, c.as_ref(), slim, (yaw as f32).to_radians(), (pitch as f32).to_radians());
+                std::fs::create_dir_all(dest.parent()?).ok()?;
+                out.save(&dest).ok()?;
+            }
+            Some(dest)
+        };
+        if cfg!(test) {
+            self.skins.v3.img = job();
+            cx.notify();
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            if let Some(p) = cx.background_executor().spawn(async move { job() }).await {
+                let _ = this.update(cx, |this, cx| {
+                    this.skins.v3.img = Some(p);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Keep turning while Auto-rotate is on.
+    fn v3_auto(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.skins.v3.auto = on;
+        cx.notify();
+        if !on || cfg!(test) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(110)).await;
+                let go = this.update(cx, |this, cx| {
+                    if this.skins.v3.auto && this.page == crate::shell::Page::Skins {
+                        this.v3_turn(10, 0, cx);
+                    }
+                    this.skins.v3.auto
+                });
+                if !go.unwrap_or(false) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     /// Search SkinDex: page 1 replaces the results, later pages add to them.
     pub(crate) fn dex_search(&mut self, page: u32, cx: &mut Context<Self>) {
         if self.skins.dex_busy {
@@ -286,6 +402,7 @@ impl Shell {
             })
             .detach();
         }
+        self.v3_autostart(cx);
         cx.notify();
     }
 
@@ -466,7 +583,7 @@ impl Shell {
 fn card(shell: &Shell, lib: &Lib, i: usize, wearing: bool, cx: &mut Context<Shell>) -> impl IntoElement {
     let kind = if lib.kind == "cape" { "cape" } else { "skin" };
     let confirming = shell.skins.confirming.as_ref() == Some(&(lib.kind.clone(), lib.id.clone()));
-    let (l1, l2, l3) = (lib.clone(), lib.clone(), lib.clone());
+    let (l1, l2, l3, l4) = (lib.clone(), lib.clone(), lib.clone(), lib.clone());
     let art = match shell.skins.previews.get(&lib.file_path) {
         Some(p) => img(p.clone()).w(px(150.)).h(px(170.)).object_fit(ObjectFit::Contain).into_any_element(),
         None => div().w(px(150.)).h(px(170.)).into_any_element(),
@@ -518,6 +635,15 @@ fn card(shell: &Shell, lib: &Lib, i: usize, wearing: bool, cx: &mut Context<Shel
                 .p(px(8.))
                 .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).truncate().child(lib.title.clone()))
                 .child(div().text_size(px(11.)).text_color(text_mute()).child(sub))
+                .child(btn(format!("{kind}-view-{i}").into(), "3D view", false, false).on_click(cx.listener(move |this, _, _, cx| {
+                    if l4.kind == "cape" {
+                        this.skins.v3.cape = Some(PathBuf::from(&l4.file_path));
+                        this.skins.v3.show_cape = true;
+                        this.v3_render(cx);
+                    } else {
+                        this.v3_show(&l4, cx);
+                    }
+                })))
                 .child(if wearing {
                     div().text_size(px(11.)).text_color(accent()).child("Wearing").into_any_element()
                 } else {
@@ -533,6 +659,77 @@ fn card(shell: &Shell, lib: &Lib, i: usize, wearing: bool, cx: &mut Context<Shel
                         .into_any_element()
                 }),
         )
+}
+
+/// A short stable hash for cache file names.
+fn fnv(s: &str) -> u64 {
+    s.bytes().fold(1469598103934665603, |h, b| (h ^ b as u64).wrapping_mul(1099511628211))
+}
+
+fn viewer(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
+    let v = &shell.skins.v3;
+    let art = match &v.img {
+        Some(p) => img(p.clone()).w(px(210.)).h(px(255.)).object_fit(ObjectFit::Contain).into_any_element(),
+        None => div().w(px(210.)).h(px(255.)).flex().items_center().justify_center().text_size(px(12.)).text_color(text_mute()).child("Pick a skin with 3D view").into_any_element(),
+    };
+    let stage = div()
+        .id("skin-3d")
+        .debug_selector(|| "skin-3d".into())
+        .flex_none()
+        .w(px(210.))
+        .h(px(255.))
+        .cursor_pointer()
+        .child(art)
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, _, _| {
+            this.skins.v3.drag_x = Some(f32::from(ev.position.x));
+            this.skins.v3.drag_y = Some(f32::from(ev.position.y));
+        }))
+        .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| {
+            if ev.pressed_button != Some(MouseButton::Left) {
+                this.skins.v3.drag_x = None;
+                this.skins.v3.drag_y = None;
+                return;
+            }
+            let (x, y) = (f32::from(ev.position.x), f32::from(ev.position.y));
+            if let (Some(lx), Some(ly)) = (this.skins.v3.drag_x, this.skins.v3.drag_y) {
+                // About 6 px per 10 degrees sideways, 12 px per step up and down.
+                let (dx, dy) = (((x - lx) / 6.0) as i32, ((y - ly) / 12.0) as i32);
+                if dx != 0 || dy != 0 {
+                    if dx != 0 {
+                        this.skins.v3.drag_x = Some(x);
+                    }
+                    if dy != 0 {
+                        this.skins.v3.drag_y = Some(y);
+                    }
+                    this.v3_turn(dx * 10, -dy * 10, cx);
+                }
+            }
+        }));
+    let auto = v.auto;
+    let cape_on = v.show_cape;
+    let mut side = div().flex().flex_col().gap(px(10.)).min_w_0();
+    side = side
+        .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("3D preview"))
+        .child(note(if v.title.is_empty() { "Turn your skin around and check it with a cape. Press 3D view on a card.".to_string() } else { format!("{} \u{b7} drag to turn", v.title) }))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(8.))
+                .child(btn("v3-left".into(), "\u{25c0} Turn", false, false).on_click(cx.listener(|this, _, _, cx| this.v3_turn(-30, 0, cx))))
+                .child(btn("v3-right".into(), "Turn \u{25b6}", false, false).on_click(cx.listener(|this, _, _, cx| this.v3_turn(30, 0, cx))))
+                .child(btn("v3-auto".into(), if auto { "Stop turning" } else { "Auto-rotate" }, auto, false).on_click(cx.listener(move |this, _, _, cx| this.v3_auto(!auto, cx))))
+                .child(btn("v3-cape".into(), if cape_on { "Cape on" } else { "Cape off" }, cape_on, false).on_click(cx.listener(move |this, _, _, cx| {
+                    this.skins.v3.show_cape = !cape_on;
+                    this.v3_render(cx);
+                })))
+                .child(btn("v3-reset".into(), "Reset view", false, false).on_click(cx.listener(|this, _, _, cx| {
+                    this.skins.v3.yaw = 340;
+                    this.skins.v3.pitch = 10;
+                    this.v3_render(cx);
+                }))),
+        );
+    div().flex().items_center().gap(px(18.)).p(px(14.)).rounded(px(8.)).bg(bg_panel()).border_1().border_color(line_subtle()).child(stage).child(side)
 }
 
 fn section_title(text: &'static str) -> impl IntoElement {
@@ -571,6 +768,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .child(btn("skins-add-cape".into(), "Add cape", false, false).on_click(cx.listener(|this, _, _, cx| this.pick_cosmetic("cape", cx)))),
             ),
     );
+
+    // 3D character
+    page = page.child(viewer(shell, cx));
 
     // Skins
     let mut grid = div().flex().flex_wrap().gap(px(12.));
