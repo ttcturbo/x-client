@@ -89,3 +89,25 @@ pub fn danger() -> Rgba {
 pub fn close_hover() -> Hsla {
     gpui::hsla(0.0, 0.72, 0.5, 1.0)
 }
+
+/// #rrggbb for a hue (degrees), saturation and lightness (0..1).
+pub fn hsl_hex(h: f32, s: f32, l: f32) -> String {
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let hp = (h % 360.0) / 60.0;
+    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
+    let (r, g, b) = match hp as u32 { 0 => (c, x, 0.0), 1 => (x, c, 0.0), 2 => (0.0, c, x), 3 => (0.0, x, c), 4 => (x, 0.0, c), _ => (c, 0.0, x) };
+    let m = l - c / 2.0;
+    let f = |v: f32| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u32;
+    format!("#{:02x}{:02x}{:02x}", f(r), f(g), f(b))
+}
+
+#[cfg(test)]
+mod hsl_tests {
+    use super::hsl_hex;
+    #[test]
+    fn hues() {
+        assert_eq!(hsl_hex(0.0, 1.0, 0.5), "#ff0000");
+        assert_eq!(hsl_hex(120.0, 1.0, 0.5), "#00ff00");
+        assert_eq!(hsl_hex(240.0, 1.0, 0.5), "#0000ff");
+    }
+}

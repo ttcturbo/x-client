@@ -63,6 +63,7 @@ pub struct Shell {
     pub launching: bool,
     /// The Incompatible mods window's payload while it is open.
     pub incompatible: Option<serde_json::Value>,
+    pub detail: Option<crate::moddetail::Detail>,
     pub progress: (f64, SharedString),
     pub game_running: bool,
     pub signing_in: bool,
@@ -103,6 +104,7 @@ impl Shell {
             inbox,
             launching: false,
             incompatible: None,
+            detail: None,
             progress: (0.0, "".into()),
             game_running: false,
             signing_in: false,
@@ -118,6 +120,9 @@ impl Shell {
         };
         me.load_servers(cx);
         me.watch_inbox(window, cx);
+        if !smoke && xclient_core::appearance::load_appearance(&dir)["accentMode"] == "rainbow" {
+            me.start_rainbow(cx);
+        }
         me
     }
 
@@ -526,6 +531,7 @@ impl Render for Shell {
                                     .child(div().id("content").size_full().p(px(16.)).overflow_y_scroll().child(page))
                                     .when(self.launching, |d| d.child(crate::logs::launch_overlay(self, cx)))
                                     .children(if self.page == Page::Screenshots { crate::screenshots::lightbox(self, cx) } else { None })
+                                    .children(crate::moddetail::modal(self, cx))
                                     .children(crate::incompat::modal(self, cx)),
                             )
                             .child(self.status_bar()),
@@ -989,6 +995,20 @@ mod tests {
             assert!(s.incompatible.is_none(), "window closed");
             assert_eq!(s.status.as_ref(), "No matching mods in your library");
         });
+        // Missing dependencies: the same window offers to install them.
+        shell.update(cx, |s, cx| s.set_incompatible(Some(&serde_json::json!({ "title": "Missing dependencies", "mods": [], "fixes": [{ "kind": "install", "modId": "fabric-api", "label": "Fabric API" }] })), cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("incompat-install").is_some(), "Install missing mods offered");
+        shell.update(cx, |s, cx| s.set_incompatible(None, cx));
+        // Mod detail window opens and closes.
+        let cm = crate::browse::CatalogMod { id: "curated-x".into(), slug: "x".into(), title: "Some Mod".into(), description: "Does things".into(), source: "curated".into(), kind: "mod".into(), categories: vec![], downloads: 1500.0, versions: vec!["1.21".into()], loaders: vec!["fabric".into()], client_side: "required".into() };
+        shell.update(cx, |s, cx| s.open_detail(cm, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("detail-install").is_some(), "detail window drawn");
+        let b = cx.debug_bounds("detail-close").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert!(s.detail.is_none()));
         shell.update(cx, |s, cx| s.navigate(Page::Skins, cx));
         cx.run_until_parked();
         // Browse SkinDex: a search shows results (paged, no duplicates) with Save buttons.

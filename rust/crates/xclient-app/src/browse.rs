@@ -137,6 +137,8 @@ pub struct BrowseState {
     pub loading_more: bool,
     pub error: String,
     pub installing: HashSet<String>,
+    /// Built-in optimizers turned on from the suggestions this session.
+    pub optimizers_on: HashSet<String>,
     /// What the last search was for; a different key starts a new one.
     key: String,
     generation: u64,
@@ -153,6 +155,7 @@ impl Default for BrowseState {
             loading_more: false,
             error: String::new(),
             installing: HashSet::new(),
+            optimizers_on: HashSet::new(),
             key: String::new(),
             generation: 0,
         }
@@ -362,6 +365,15 @@ impl Shell {
                         let root = library_sync::x_client_dir(&app);
                         let project = if m.slug.is_empty() { m.id.trim_start_matches("mrrp-").trim_start_matches("mr-").to_string() } else { m.slug.clone() };
                         let _ = mod_ops::forget_removed(std::path::Path::new(&root), &json!({ "id": m.id, "title": m.title, "projectId": project, "fileName": d.file_name }));
+                        if !d.missing.is_empty() {
+                            let fixes: Vec<Value> = d.missing.iter().map(|x| {
+                                let title = js::or_empty(x.get("title"));
+                                let pid = js::or_empty(x.get("projectId"));
+                                json!({ "kind": "install", "modId": if pid.is_empty() { title.clone() } else { pid.clone() }, "label": if title.is_empty() { pid.clone() } else { title } })
+                            }).collect();
+                            let info = json!({ "title": "Missing dependencies", "subtitle": format!("{} needs more mods. Install them below, then Play again.", m.title), "mods": [], "fixes": fixes });
+                            this.set_incompatible(Some(&info), cx);
+                        }
                         match saved {
                             Err(e) => e.into(),
                             Ok(()) => d.message.clone().into(),
@@ -376,6 +388,12 @@ impl Shell {
     }
 }
 
+/// X Client's built-in optimizers, suggested when someone searches for one (id, title, pattern, description).
+const OPTIMIZERS: [(&str, &str, &str, &str); 2] = [
+    ("crystal_optimizer", "X Client Crystal Optimizer", r"(?i)crystals*opt|marlow|fasts*crystal|crystals*speed", "Built into X Client. Crystals vanish the instant you break them, so your next crystal places sooner. No download."),
+    ("anchor_optimizer", "X Client Anchor Optimizer", r"(?i)anchors*opt|anker|fasts*anchor|anchors*speed", "Built into X Client. Charged anchors clear the instant you blow them up, so you can place again sooner. No download."),
+];
+
 /// What a Modrinth download left: the files and the message the React handler shows.
 pub struct Downloaded {
     pub ok: bool,
@@ -383,6 +401,8 @@ pub struct Downloaded {
     pub file_path: String,
     pub file_name: String,
     pub files: Vec<Value>,
+    /// Dependencies Modrinth listed that could not be downloaded.
+    pub missing: Vec<Value>,
 }
 
 /// The `library-download-mod` handler.
@@ -392,7 +412,8 @@ async fn download(app: &str, project: &str, mc: &str, loader: &str, kind: &str, 
     let result = mod_download::download_modrinth_with_deps(app, project, &t, &mut vec![], 0, &mut log).await.map_err(|e| e.message())?;
     let ok = js::truthy(result.get("ok"));
     let (fp, fname) = (js::or_empty(result.get("filePath")), js::or_empty(result.get("fileName")));
-    let mut out = Downloaded { ok, message: js::or_empty(result.get("message")), file_path: fp.clone(), file_name: fname.clone(), files: vec![] };
+    let mut out = Downloaded { ok, message: js::or_empty(result.get("message")), file_path: fp.clone(), file_name: fname.clone(), files: vec![], missing: vec![] };
+    out.missing = result.get("missingDeps").and_then(Value::as_array).cloned().unwrap_or_default();
     if !ok || fp.is_empty() {
         out.ok = false;
         return Ok(out);
@@ -506,6 +527,43 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     }
 
     let mut page = div().flex().flex_col().gap(px(12.)).child(sources).child(cats);
+    if !rp {
+        for (id, title, re, desc) in OPTIMIZERS {
+            if !regex::Regex::new(re).map(|r| r.is_match(&query)).unwrap_or(false) {
+                continue;
+            }
+            let on = b.optimizers_on.contains(id) || crate::settings::live_feature_on(id);
+            page = page.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .p(px(12.))
+                    .rounded(px(10.))
+                    .bg(accent_soft())
+                    .border_1()
+                    .border_color(accent())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .child(div().text_size(px(11.)).text_color(accent_bright()).child("Suggested"))
+                            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(title))
+                            .child(div().text_size(px(12.)).text_color(text_dim()).child(desc))
+                            .child(div().text_size(px(11.)).text_color(text_mute()).child("In game: Right Shift → PvP. Only use it on servers that allow optimizer mods.")),
+                    )
+                    .child(btn(format!("optimizer-{id}").into(), if on { "On" } else { "Turn on" }, !on, false).on_click(cx.listener(move |this, _, _, cx| {
+                        crate::settings::set_live_feature(id, true);
+                        this.browse.optimizers_on.insert(id.to_string());
+                        this.status = format!("{title} enabled. Works instantly.").into();
+                        cx.notify();
+                    }))),
+            );
+        }
+    }
     if b.loading {
         page = page.child(note(if rp { "Fetching resource packs from Modrinth\u{2026}" } else { "Fetching client-sided mods from Modrinth\u{2026}" }));
     }
@@ -534,7 +592,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         let is_installed = installed.contains(&m.id);
         let working = b.installing.contains(&m.id);
         let initial = m.title.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
-        let (inst, uninst_id) = (m.clone(), m.id.clone());
+        let (inst, uninst_id, info_mod) = (m.clone(), m.id.clone(), m.clone());
         let mut tags = div().flex().flex_wrap().gap(px(4.)).child(tag(&m.source));
         tags = tags.child(tag(&if m.kind == "resourcepack" { "resource pack".to_string() } else { format!("client \u{b7} {}", m.client_side) }));
         for l in m.loaders.iter().take(2) {
@@ -555,6 +613,10 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .border_color(line_subtle())
                 .child(
                     div()
+                        .id(SharedString::from(format!("mod-info-{n}")))
+                        .debug_selector(move || format!("mod-info-{n}"))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_detail(info_mod.clone(), cx)))
                         .flex()
                         .gap(px(10.))
                         .child(div().size(px(48.)).flex_none().rounded(px(8.)).bg(bg_elevated()).flex().items_center().justify_center().text_size(px(18.)).font_weight(FontWeight::BOLD).text_color(text_dim()).child(initial))

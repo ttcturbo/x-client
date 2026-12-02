@@ -32,6 +32,9 @@ pub struct SettingsState {
     generation: u64,
     /// Paste box for "Import a code".
     pub import: Entity<TextInput>,
+    /// Custom accent colour box (#rrggbb).
+    pub hex: Entity<TextInput>,
+    pub rainbow_on: bool,
     /// The exported code, while shown.
     pub share_code: Option<String>,
     pub share_busy: bool,
@@ -70,7 +73,14 @@ impl SettingsState {
             fields.push(input);
         }
         let import = cx.new(|cx| TextInput::new("Paste a short code (e.g. XSH3USDLZ02)", cx));
-        Self { rename, fields, synced: String::new(), generation: 0, import, share_code: None, share_busy: false, java: None, java_for: String::new(), sys: None, sys_busy: false, java_busy: false, java_progress: (0.0, String::new()), java_confirm: None, play_after_java: false }
+        let hex = cx.new(|cx| TextInput::new("#a855f7", cx));
+        cx.subscribe(&hex, |this: &mut Shell, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Submit) {
+                this.apply_hex(cx);
+            }
+        })
+        .detach();
+        Self { rename, fields, synced: String::new(), generation: 0, import, hex, rainbow_on: false, share_code: None, share_busy: false, java: None, java_for: String::new(), sys: None, sys_busy: false, java_busy: false, java_progress: (0.0, String::new()), java_confirm: None, play_after_java: false }
     }
 }
 
@@ -202,7 +212,73 @@ impl Shell {
         cx.notify();
     }
 
+    /// Apply the custom hex box (#rgb or #rrggbb).
+    fn apply_hex(&mut self, cx: &mut Context<Self>) {
+        let text = self.settings.hex.read(cx).text().trim().to_string();
+        let text = if text.starts_with('#') { text } else { format!("#{text}") };
+        let norm = xclient_core::appearance::normalize_hex(Some(&json!(text)));
+        // normalize_hex answers the default for junk, so only accept what was really a colour
+        let ok = text.len() == 7 || text.len() == 4;
+        if !ok || !text[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+            self.status = "Type a colour like #22c55e".into();
+            cx.notify();
+            return;
+        }
+        self.set_accent(&norm, cx);
+    }
+
+    /// Rainbow accent: the colour cycles while it is on (saved as accentMode "rainbow").
+    pub(crate) fn set_rainbow(&mut self, on: bool, cx: &mut Context<Self>) {
+        xclient_core::appearance::save_appearance(&data::app_data(), Some(&json!({ "accentMode": if on { "rainbow" } else { "solid" } })));
+        if on {
+            self.start_rainbow(cx);
+            self.status = "Rainbow accent on".into();
+        } else {
+            self.settings.rainbow_on = false;
+            let hex = xclient_core::appearance::load_appearance(&data::app_data())["accentColor"].as_str().unwrap_or("#a855f7").to_string();
+            crate::theme::set_accent_hex(&hex);
+            self.status = "Rainbow accent off".into();
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn start_rainbow(&mut self, cx: &mut Context<Self>) {
+        if self.settings.rainbow_on || cfg!(test) {
+            self.settings.rainbow_on = !cfg!(test);
+            return;
+        }
+        self.settings.rainbow_on = true;
+        cx.spawn(async move |this, cx| {
+            let t0 = std::time::Instant::now();
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(90)).await;
+                let hue = (t0.elapsed().as_secs_f32() * 40.0) % 360.0;
+                let alive = this
+                    .update(cx, |s, cx| {
+                        if !s.settings.rainbow_on {
+                            return false;
+                        }
+                        crate::theme::set_accent_hex(&crate::theme::hsl_hex(hue, 0.85, 0.6));
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !alive {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn set_ui_scale(&mut self, v: u32, cx: &mut Context<Self>) {
+        xclient_core::appearance::save_appearance(&data::app_data(), Some(&json!({ "uiScale": v })));
+        self.status = format!("UI scale saved ({v}%)").into();
+        cx.notify();
+    }
+
     fn set_accent(&mut self, hex: &str, cx: &mut Context<Self>) {
+        self.settings.rainbow_on = false;
         xclient_core::appearance::save_appearance(&data::app_data(), Some(&json!({ "accentColor": hex, "accentMode": "solid" })));
         crate::theme::set_accent_hex(hex);
         self.status = "Accent colour saved".into();
@@ -545,6 +621,26 @@ fn crosshair_load() -> (bool, Value) {
     (raw["crosshair"] == Value::Bool(true), prefs)
 }
 
+/// Whether an in-game feature switch (mod-menu.json) is on.
+pub fn live_feature_on(id: &str) -> bool {
+    let raw: Value = std::fs::read_to_string(crosshair_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+    raw[id] == Value::Bool(true)
+}
+
+/// Turn an in-game feature on or off in mod-menu.json (the game reads it live), leaving the other keys alone.
+pub fn set_live_feature(id: &str, on: bool) {
+    let file = crosshair_file();
+    let mut raw: Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+    if !raw.is_object() {
+        raw = json!({});
+    }
+    raw[id] = json!(on);
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(&file, js::stringify(&raw, 2));
+}
+
 /// Write only the crosshair keys, leaving the rest of mod-menu.json alone.
 fn crosshair_save(enabled: Option<bool>, prefs: &Value) {
     let file = crosshair_file();
@@ -708,8 +804,20 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     for (hex, label) in ACCENTS {
         accents = accents.child(chip(format!("accent-{}", hex.trim_start_matches('#')).into(), label, cur_accent == hex).on_click(cx.listener(move |this, _, _, cx| this.set_accent(hex, cx))));
     }
+    let ap = xclient_core::appearance::load_appearance(&data::app_data());
+    let rainbow = ap["accentMode"] == "rainbow";
+    let ui_scale = ap["uiScale"].as_u64().unwrap_or(100) as u32;
+    let mut scales = div().flex().flex_wrap().gap(px(8.));
+    for v in [75u32, 90, 100, 110, 125] {
+        scales = scales.child(chip(format!("scale-{v}").into(), format!("{v}%"), ui_scale == v).on_click(cx.listener(move |this, _, _, cx| this.set_ui_scale(v, cx))));
+    }
     let appearance = section("Appearance", "Launcher chrome, accent, and how big the in-game HUD is.").child(
         card().child(row_copy("Accent colour", "Buttons, highlights and the active page.")).child(accents).child(
+            div().flex().items_center().gap(px(8.)).child(div().w(px(160.)).child(shell.settings.hex.clone())).child(btn("accent-hex-apply".into(), "Use colour", false, false).on_click(cx.listener(|this, _, _, cx| this.apply_hex(cx)))),
+        ).child(
+            div().flex().items_center().justify_between().gap(px(12.)).child(div().min_w_0().child(row_copy("Rainbow accent", "The accent colour slowly cycles through the spectrum.")))
+                .child(toggle("settings-rainbow", rainbow).on_click(cx.listener(move |this, _, _, cx| this.set_rainbow(!rainbow, cx)))),
+        ).child(row_copy("UI scale", "Saved with your appearance (the launcher window does not resize yet).")).child(scales).child(
             div()
                 .flex()
                 .items_center()

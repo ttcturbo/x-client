@@ -1,6 +1,6 @@
 //! The "Incompatible mods" window (src/components/IncompatibleModsModal.tsx): what failed, the
 //! suggested fixes, Copy report, Open logs and Disable these mods. Installing the missing mods
-//! from here is not ported yet (Browse mods installs them).
+//! from here (Install missing mods) is in.
 
 use crate::library;
 use crate::mods::btn;
@@ -76,6 +76,62 @@ impl Shell {
         cx.notify();
     }
 
+    /// Install the mods a window's fixes name (installMissingModsByIds), then add them to the profile.
+    fn install_fixes(&mut self, cx: &mut Context<Self>) {
+        let Some(info) = self.incompatible.clone() else { return };
+        let fixes: Vec<Value> = info.get("fixes").and_then(Value::as_array).cloned().unwrap_or_default().into_iter().filter(|f| !js::or_empty(f.get("modId")).is_empty()).collect();
+        if fixes.is_empty() {
+            self.status = "No missing mods to install".into();
+            cx.notify();
+            return;
+        }
+        let p = self.data.profile().clone();
+        self.status = format!("Installing {} missing mod{}…", fixes.len(), if fixes.len() == 1 { "" } else { "s" }).into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let app = crate::data::app_data().to_string_lossy().into_owned();
+            let (a2, mc, loader) = (app.clone(), p.mc_version.clone(), p.loader.clone());
+            let task = xclient_core::http::runtime().spawn(crate::game::off_thread(
+                move || async move {
+                    let t = xclient_core::mod_download::Target { mc_version: Some(serde_json::json!(mc)), loader: Some(serde_json::json!(if loader.is_empty() { "fabric" } else { &loader })), kind: Some(serde_json::json!("mod")) };
+                    let mods = js::path_join(&xclient_core::library_sync::x_client_dir(&a2), "mods");
+                    let mut log = |l: String| xclient_core::game_log::log(&l, "info");
+                    xclient_core::mod_download::install_missing_mods_by_ids(&a2, &fixes, &t, Some(&mods), &mut log).await.map_err(|e| e.message())
+                },
+                Err,
+            ));
+            let r = task.await.unwrap_or_else(|e| Err(e.to_string()));
+            let _ = this.update(cx, |this, cx| match r {
+                Err(e) => {
+                    this.status = e.into();
+                    cx.notify();
+                }
+                Ok(res) => {
+                    let installed = res.get("installed").and_then(Value::as_array).cloned().unwrap_or_default();
+                    for inst in &installed {
+                        let pid = js::or_empty(inst.get("projectId"));
+                        if pid.is_empty() {
+                            continue;
+                        }
+                        let title = [js::or_empty(inst.get("title")), js::or_empty(inst.get("slug")), js::or_empty(inst.get("modId"))].into_iter().find(|s| !s.is_empty()).unwrap_or_default();
+                        let m = crate::browse::CatalogMod { id: format!("mr-{pid}"), slug: { let s = js::or_empty(inst.get("slug")); if s.is_empty() { pid.clone() } else { s } }, title, description: "Required dependency".into(), source: "modrinth".into(), kind: "mod".into(), categories: vec![], downloads: 0.0, versions: vec![p.mc_version.clone()], loaders: vec![p.loader.clone()], client_side: "required".into() };
+                        this.install_catalog_mod(m, cx);
+                    }
+                    if res["ok"] == Value::Bool(true) || !installed.is_empty() {
+                        this.incompatible = None;
+                    }
+                    let msg = js::or_empty(res.get("message"));
+                    if !installed.is_empty() || !msg.is_empty() {
+                        // install_catalog_mod set its own status for each mod; keep the summary visible after them
+                        this.status = if msg.is_empty() { "Missing mods installed".into() } else { msg.into() };
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     fn disable_incompatible(&mut self, cx: &mut Context<Self>) {
         let Some(info) = self.incompatible.take() else { return };
         let refs = info.get("mods").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -123,7 +179,7 @@ pub fn modal(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement>
             let ver = js::or_empty(f.get("version"));
             body = body.child(div().text_size(px(12.)).text_color(text_dim()).child(format!("{verb} {}{}", js::or_empty(f.get("label")), if ver.is_empty() { String::new() } else { format!(" ({ver} or later)") })));
         }
-        body = body.child(div().text_size(px(11.)).text_color(text_mute()).child("Install these from Browse mods, then Play again."));
+        body = body.child(div().text_size(px(11.)).text_color(text_mute()).child("Install them here, or from Browse mods, then Play again."));
     }
     if !issues.is_empty() {
         body = body.child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("What failed"));
@@ -150,6 +206,10 @@ pub fn modal(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement>
         this.incompatible = None;
         this.navigate(Page::Logs, cx);
     })));
+    let installable = fixes.iter().any(|f| !js::or_empty(f.get("modId")).is_empty());
+    if installable {
+        actions = actions.child(btn("incompat-install".into(), "Install missing mods", true, false).on_click(cx.listener(|this, _, _, cx| this.install_fixes(cx))));
+    }
     if has_mods {
         actions = actions.child(btn("incompat-disable".into(), "Disable these mods", true, false).on_click(cx.listener(|this, _, _, cx| this.disable_incompatible(cx))));
     }
