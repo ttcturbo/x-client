@@ -59,6 +59,10 @@ impl Shell {
                         crate::discord::in_game(running, &p.name, &p.mc_version, &p.loader);
                     }
                     self.game_running = running;
+                    if let Some(inc) = s.get("incompatible").filter(|v| v.is_object()) {
+                        applog::warn("incompatible mods reported");
+                        self.set_incompatible(Some(inc), cx);
+                    }
                     if !running && js::truthy(s.get("crashed")) {
                         applog::warn(&format!("game crashed (exit {})", js::or_empty(s.get("exitCode"))));
                         self.logs.crashed = true;
@@ -201,6 +205,9 @@ impl Shell {
             self.progress = (100.0, "Minecraft started".into());
             self.game_running = true;
         } else if t("crashed") || t("incompatible") {
+            if let Some(inc) = r.get("incompatible").filter(|v| v.is_object()) {
+                self.set_incompatible(Some(inc), cx);
+            }
             self.game_running = false;
             self.logs.crashed = t("crashed");
             self.logs.auto_scroll = true;

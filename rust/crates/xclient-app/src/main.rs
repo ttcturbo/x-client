@@ -26,6 +26,7 @@ mod skins;
 mod shaders;
 mod shell;
 mod discord;
+mod incompat;
 mod theme;
 mod winshell;
 mod totems;

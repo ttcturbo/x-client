@@ -61,6 +61,8 @@ pub struct Shell {
     /// Launch / game state, fed by the core through `inbox`.
     pub inbox: crate::game::Inbox,
     pub launching: bool,
+    /// The Incompatible mods window's payload while it is open.
+    pub incompatible: Option<serde_json::Value>,
     pub progress: (f64, SharedString),
     pub game_running: bool,
     pub signing_in: bool,
@@ -100,6 +102,7 @@ impl Shell {
             smoke,
             inbox,
             launching: false,
+            incompatible: None,
             progress: (0.0, "".into()),
             game_running: false,
             signing_in: false,
@@ -522,7 +525,8 @@ impl Render for Shell {
                                     .min_h_0()
                                     .child(div().id("content").size_full().p(px(16.)).overflow_y_scroll().child(page))
                                     .when(self.launching, |d| d.child(crate::logs::launch_overlay(self, cx)))
-                                    .children(if self.page == Page::Screenshots { crate::screenshots::lightbox(self, cx) } else { None }),
+                                    .children(if self.page == Page::Screenshots { crate::screenshots::lightbox(self, cx) } else { None })
+                                    .children(crate::incompat::modal(self, cx)),
                             )
                             .child(self.status_bar()),
                     ),
@@ -953,6 +957,21 @@ mod tests {
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert!(s.settings.java_confirm.is_none() && !s.settings.play_after_java));
+        // Incompatible mods window: opens from a launch result, Copy fills the clipboard, Close hides it.
+        shell.update(cx, |s, cx| s.set_incompatible(Some(&serde_json::json!({ "title": "Incompatible mods", "mods": [{ "title": "Nothing Matching", "slug": "nothing-matching" }], "issues": [{ "title": "Foo", "version": "1.0", "reason": "needs Bar" }] })), cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("incompat-close").is_some(), "window drawn");
+        let b = cx.debug_bounds("incompat-copy").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default().contains("Foo 1.0: needs Bar"));
+        let b = cx.debug_bounds("incompat-disable").expect("disable offered when mods are named");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert!(s.incompatible.is_none(), "window closed");
+            assert_eq!(s.status.as_ref(), "No matching mods in your library");
+        });
         shell.update(cx, |s, cx| s.navigate(Page::Skins, cx));
         cx.run_until_parked();
         // Browse SkinDex: a search shows results (paged, no duplicates) with Save buttons.
