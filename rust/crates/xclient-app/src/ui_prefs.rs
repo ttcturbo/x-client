@@ -1,5 +1,4 @@
-//! The little view preferences the React app keeps in localStorage (the Logs filters, 24-hour
-//! clock). Electron's localStorage lives in Chromium's own database, out of reach here, so the
+//! The little view preferences the React app keeps in localStorage (the Logs filters). Electron's localStorage lives in Chromium's own database, out of reach here, so the
 //! native app keeps its copy in `%APPDATA%\.xclient\native-ui.json`.
 
 use crate::data;
@@ -8,7 +7,6 @@ use std::path::PathBuf;
 
 pub const KILL_LOGS: &str = "killLogs";
 pub const ERRORS_ONLY: &str = "logsErrorsOnly";
-pub const MILITARY_TIME: &str = "militaryTime";
 
 fn file() -> PathBuf {
     data::app_data().join(".xclient").join("native-ui.json")

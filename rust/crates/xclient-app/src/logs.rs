@@ -40,7 +40,7 @@ pub struct LogsState {
     pub crashed: bool,
     pub copied: bool,
     user_scrolled: bool,
-    military: bool,
+    pub military: bool,
     scroll: UniformListScrollHandle,
 }
 
@@ -75,7 +75,7 @@ impl LogsState {
             crashed: false,
             copied: false,
             user_scrolled: false,
-            military: ui_prefs::get_bool(ui_prefs::MILITARY_TIME),
+            military: xclient_core::appearance::load_appearance(&crate::data::app_data())["militaryTime"] == serde_json::Value::Bool(true),
             scroll: UniformListScrollHandle::new(),
         };
         for e in game_log::get_logs() {

@@ -2,6 +2,7 @@
 //! Custom launch arguments, Game folder and Active profile details. The launch fields are text
 //! boxes that save to the active profile shortly after you stop typing.
 
+use crate::data;
 use crate::input::{InputEvent, TextInput};
 use crate::library;
 use crate::mods::{btn, note};
@@ -52,6 +53,11 @@ impl SettingsState {
         }
         Self { rename, fields, synced: String::new(), generation: 0 }
     }
+}
+
+/// The game folder: `.xclient` inside the app data (xClientDir).
+pub fn game_dir() -> String {
+    data::app_data().join(".xclient").to_string_lossy().into_owned()
 }
 
 fn now_ms() -> f64 {
@@ -156,6 +162,33 @@ impl Shell {
         cx.notify();
     }
 
+    /// Local only: save it; turning it on also rewrites the Cape Provider config (the lock-down's
+    /// part that matters without Discord, which isn't in the native app yet).
+    fn set_local_only(&mut self, on: bool, cx: &mut Context<Self>) {
+        let app = data::app_data();
+        self.status = match xclient_core::privacy::save_privacy(Some(&app), Some(&json!({ "localOnly": on }))) {
+            Err(e) => e.into(),
+            Ok(next) => {
+                let locked = next["localOnly"] != Value::Bool(false);
+                if locked {
+                    let _ = xclient_core::cape_provider::write_cape_provider_config(&game_dir());
+                    "Local only is on, so Discord stays off. Share codes and your cape still work for other X Client players.".into()
+                } else {
+                    "Local only is off, so Discord can share your activity. Share codes and capes were already available.".into()
+                }
+            }
+        };
+        crate::applog::info(&self.status);
+        cx.notify();
+    }
+
+    fn set_military_time(&mut self, on: bool, cx: &mut Context<Self>) {
+        xclient_core::appearance::save_appearance(&data::app_data(), Some(&json!({ "militaryTime": on })));
+        self.logs.military = on;
+        self.status = if on { "24-hour clock on".into() } else { "24-hour clock off".into() };
+        cx.notify();
+    }
+
     fn set_memory(&mut self, gb: u32, cx: &mut Context<Self>) {
         self.status = match self.edit_state(|st| library::set_profile_field(st, "memoryMaxGb", json!(gb))) {
             Ok(_) => format!("Memory set to {gb} GB").into(),
@@ -205,6 +238,11 @@ fn chip(id: SharedString, label: impl Into<SharedString>, on: bool) -> gpui::Sta
         .child(label.into())
 }
 
+/// The On / Off button of a toggle row.
+fn toggle(id: &'static str, on: bool) -> gpui::Stateful<gpui::Div> {
+    btn(id.into(), if on { "On" } else { "Off" }, on, false)
+}
+
 fn stat(label: &'static str, value: String) -> impl IntoElement {
     div()
         .flex()
@@ -222,6 +260,41 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let owned = active.get("ownedIds").and_then(Value::as_array).map(Vec::len);
     let enabled = profile.enabled.len();
     let owned_count = owned.unwrap_or(enabled);
+
+    // Privacy
+    let local_only = xclient_core::privacy::is_local_only(Some(&data::app_data()));
+    let privacy = section("Privacy", "Keep X Client on this PC. Microsoft sign-in still works so you can play. Custom capes still show to other people using X Client.").child(
+        card().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(div().min_w_0().child(row_copy(
+                    "Local only",
+                    if local_only {
+                        "Discord stays off. Copy share code still sends that profile to a friend. Your cape still uploads so other X Client players can see it in-game."
+                    } else {
+                        "Discord activity can send extra data off this PC. Share codes and capes are shared when you use them."
+                    },
+                )))
+                .child(toggle("settings-local-only", local_only).on_click(cx.listener(move |this, _, _, cx| this.set_local_only(!local_only, cx)))),
+        ),
+    );
+
+    // Appearance (the 24-hour clock; scale and accent colour aren't in the native app yet)
+    let military = xclient_core::appearance::load_appearance(&data::app_data())["militaryTime"] == Value::Bool(true);
+    let appearance = section("Appearance", "Launcher chrome, accent, and how big the in-game HUD is.").child(
+        card().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(div().min_w_0().child(row_copy("24-hour clock", "HUD and launcher clock use 14:05 instead of 2:05 PM.")))
+                .child(toggle("settings-military", military).on_click(cx.listener(move |this, _, _, cx| this.set_military_time(!military, cx)))),
+        ),
+    );
 
     // Profiles
     let mut chips = div().flex().flex_wrap().gap(px(8.));
@@ -295,7 +368,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let launch = section("Custom launch arguments", "Advanced JVM and process options for this profile, like the launch settings in MultiMC. Saved per profile.").child(launch.child(note("Press Right Shift anytime to open the X Client mod menu (Live HUDs + quick-add mods). Also works with Ctrl+Shift+M or Shift+F8.")));
 
     // Game folder
-    let dir = crate::data::app_data().to_string_lossy().into_owned();
+    let dir = game_dir();
     let folder = section("Game folder", "X Client stores mods, resource packs, and saves here.").child(
         card().child(
             div()
@@ -329,6 +402,8 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .gap(px(24.))
         .max_w(px(720.))
         .pb(px(24.))
+        .child(privacy)
+        .child(appearance)
         .child(profiles)
         .child(memory)
         .child(launch)

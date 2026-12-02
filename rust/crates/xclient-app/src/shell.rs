@@ -716,6 +716,28 @@ mod tests {
             assert_eq!(s.status.as_ref(), "Memory set to 8 GB");
             assert_eq!(s.data.profile().memory_gb, 8.0);
         });
+        // Privacy starts on (the default); Off then On again. The clock is the shared appearance file.
+        let privacy = |dir: &std::path::Path| xclient_core::privacy::is_local_only(Some(dir));
+        assert!(privacy(&dir));
+        let b = cx.debug_bounds("settings-local-only").expect("privacy toggle drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert!(!privacy(&dir), "local only turned off");
+        shell.read_with(cx, |s, _| assert!(s.status.starts_with("Local only is off")));
+        let b = cx.debug_bounds("settings-local-only").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert!(privacy(&dir), "local only back on");
+        assert!(dir.join(".xclient").join("config").join("cape-provider").join("config.json").exists(), "cape provider rewritten");
+        let b = cx.debug_bounds("settings-military").expect("clock toggle drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(xclient_core::appearance::load_appearance(&dir)["militaryTime"], true);
+        shell.read_with(cx, |s, _| assert!(s.logs.military));
+        let b = cx.debug_bounds("settings-military").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(xclient_core::appearance::load_appearance(&dir)["militaryTime"], false);
         shell.update(cx, |s, cx| s.settings.fields[0].update(cx, |i, cx| i.set_text("-XX:+UseZGC", cx)));
         cx.run_until_parked();
         let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
