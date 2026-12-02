@@ -1146,6 +1146,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .child(div().min_w_0().child(row_copy("Custom crosshair", if xh_on { "On: the game uses the crosshair below." } else { "Off: the game uses the vanilla crosshair." })))
                 .child(toggle("xh-enable", xh_on).on_click(cx.listener(move |this, _, _, cx| this.set_crosshair(Some(!xh_on), json!({}), cx)))),
         )
+        .child(crosshair_preview(&xh))
         .child(row_copy("Style", "Shape of the crosshair."))
         .child(styles)
         .child(row_copy("Colour", "Accent follows your theme colour."))
@@ -1207,4 +1208,47 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(java_section)
         .child(folder)
         .child(details)
+}
+
+/// A live preview of the crosshair prefs on a dark square (the shapes are approximations of the in-game ones).
+fn crosshair_preview(xh: &Value) -> gpui::Div {
+    let style = xh["style"].as_str().unwrap_or("cross");
+    let size = xh["size"].as_f64().unwrap_or(8.0) as f32;
+    let gap = xh["gap"].as_f64().unwrap_or(3.0) as f32;
+    let th = (xh["thickness"].as_f64().unwrap_or(2.0) as f32).max(1.0);
+    let col = match xh["color"].as_str().unwrap_or("accent") {
+        "accent" => accent(),
+        h if h.len() == 7 && h.starts_with('#') => gpui::rgb(u32::from_str_radix(&h[1..], 16).unwrap_or(0xffffff)),
+        _ => gpui::rgb(0xffffff),
+    };
+    let outline = xh["outline"] == Value::Bool(true);
+    let dot = xh["dot"] == Value::Bool(true) || style == "dot" || style == "crossdot";
+    let bar = |w: f32, h: f32, dx: f32, dy: f32| {
+        let mut b = div().absolute().left(px(40.0 + dx - w / 2.0)).top(px(40.0 + dy - h / 2.0)).w(px(w)).h(px(h)).bg(col);
+        if outline {
+            b = b.border_1().border_color(gpui::rgb(0x000000));
+        }
+        b
+    };
+    let mut p = div().relative().size(px(80.)).rounded(px(6.)).bg(gpui::rgb(0x1b1b20)).border_1().border_color(line());
+    let arms = matches!(style, "cross" | "crossdot" | "arrow" | "xcross" | "tshape");
+    if arms {
+        let (a, g) = (size.max(2.0), gap);
+        p = p.child(bar(th, a, 0.0, -(g + a / 2.0))).child(bar(a, th, -(g + a / 2.0), 0.0)).child(bar(a, th, g + a / 2.0, 0.0));
+        if style != "tshape" {
+            p = p.child(bar(th, a, 0.0, g + a / 2.0));
+        }
+    }
+    if style == "circle" {
+        let d = (size * 2.0).clamp(6.0, 60.0);
+        p = p.child(div().absolute().left(px(40.0 - d / 2.0)).top(px(40.0 - d / 2.0)).size(px(d)).rounded_full().border_2().border_color(col));
+    }
+    if style == "box" {
+        let d = (size * 2.0).clamp(6.0, 60.0);
+        p = p.child(div().absolute().left(px(40.0 - d / 2.0)).top(px(40.0 - d / 2.0)).size(px(d)).border_2().border_color(col));
+    }
+    if dot {
+        p = p.child(bar(th + 1.0, th + 1.0, 0.0, 0.0));
+    }
+    p
 }

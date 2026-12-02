@@ -495,6 +495,7 @@ impl Shell {
             }
             if let Some((kind, id)) = then_kind {
                 crate::ui_prefs::set_str(if kind == "skin" { "equippedSkin" } else { "equippedCape" }, &id);
+                push_recent(kind, &id);
             }
         }
         cx.notify();
@@ -762,6 +763,15 @@ fn viewer(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     div().flex().items_center().gap(px(18.)).p(px(14.)).rounded(px(8.)).bg(bg_panel()).border_1().border_color(line_subtle()).child(stage).child(side)
 }
 
+/// Remember what was worn last ("kind:id", newest first, 8 kept).
+pub(crate) fn push_recent(kind: &str, id: &str) {
+    let entry = format!("{kind}:{id}");
+    let mut l: Vec<String> = crate::ui_prefs::get_str("recentCosmetics").split('|').filter(|x| !x.is_empty() && *x != entry).map(String::from).collect();
+    l.insert(0, entry);
+    l.truncate(8);
+    crate::ui_prefs::set_str("recentCosmetics", &l.join("|"));
+}
+
 fn section_title(text: &'static str) -> impl IntoElement {
     div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(text)
 }
@@ -807,6 +817,27 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let skins = shell.skins.skins.clone();
     for (i, s) in skins.iter().enumerate() {
         grid = grid.child(card(shell, s, i, eq_skin == s.id, cx));
+    }
+    // Recently worn: one click to wear again
+    {
+        let recent = crate::ui_prefs::get_str("recentCosmetics");
+        let mut row = div().flex().flex_wrap().gap(px(8.));
+        let mut any = false;
+        for (n, e) in recent.split('|').filter(|x| !x.is_empty()).enumerate() {
+            let Some((kind, id)) = e.split_once(':') else { continue };
+            if kind == "skin" {
+                if let Some(l) = shell.skins.skins.iter().find(|l| l.id == id).cloned() {
+                    any = true;
+                    row = row.child(btn(format!("recent-{n}").into(), format!("Skin · {}", l.title), false, false).on_click(cx.listener(move |this, _, _, cx| this.wear_skin(l.clone(), cx))));
+                }
+            } else if let Some(l) = shell.skins.capes.iter().find(|l| l.id == id).cloned() {
+                any = true;
+                row = row.child(btn(format!("recent-{n}").into(), format!("Cape · {}", l.title), false, false).on_click(cx.listener(move |this, _, _, cx| this.wear_cape(l.clone(), cx))));
+            }
+        }
+        if any {
+            page = page.child(section_title("Recent")).child(row);
+        }
     }
     page = page.child(section_title("Your skins"));
     page = page.child(if skins.is_empty() { div().child(note("No saved skins yet. Add a skin PNG.")).into_any_element() } else { grid.into_any_element() });

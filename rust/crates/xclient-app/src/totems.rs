@@ -401,6 +401,22 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                             }
                             cx.notify();
                         })))
+                        .child(btn("clip-play".into(), "Play clip", false, false).on_click(cx.listener(move |this, _, _, cx| {
+                            let (f, st) = this.totems.clip.as_ref().map(|c| (c.file.clone(), c.start)).unwrap_or_default();
+                            if cfg!(test) {
+                                return;
+                            }
+                            cx.spawn(async move |this, cx| {
+                                let r = cx.background_executor().spawn(async move { crate::record::play_clip(&f, st, 3.42) }).await;
+                                if let Err(e) = r {
+                                    let _ = this.update(cx, |this, cx| {
+                                        this.status = e.into();
+                                        cx.notify();
+                                    });
+                                }
+                            })
+                            .detach();
+                        })))
                         .child(btn("clip-use".into(), "Use this clip", true, false).on_click(cx.listener(move |this, _, _, cx| {
                             let start = this.totems.clip.as_ref().map(|c| c.start).unwrap_or(0.0);
                             this.totem_sound_file(file.clone(), Some(start), cx);

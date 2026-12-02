@@ -412,3 +412,21 @@ pub fn font_card(cx: &mut Context<Shell>) -> gpui::Div {
     }
     section("In-game font", "The font Minecraft uses for text. Press F3+T in game if it does not refresh.").child(card().child(row_copy("Font", "Fonts not installed on this PC are hidden.")).child(chips))
 }
+
+/// Play `secs` seconds of a sound from `start` (ffmpeg to a wav, then Windows' SoundPlayer). Blocking.
+pub fn play_clip(file: &str, start: f64, secs: f64) -> Result<(), String> {
+    let ff = ffmpeg().ok_or("ffmpeg was not found, so the clip cannot be played")?;
+    let tmp = std::env::temp_dir().join("xclient-clip-preview.wav");
+    let mut c = Command::new(ff);
+    c.args(["-y", "-v", "error", "-ss", &format!("{start:.2}"), "-t", &format!("{secs:.2}"), "-i", file, "-ac", "2", "-ar", "44100"]).arg(&tmp);
+    proc::hide_window(&mut c);
+    let ok = c.status().map(|s| s.success()).unwrap_or(false);
+    if !ok {
+        return Err("Could not read that sound".into());
+    }
+    let mut p = Command::new("powershell");
+    p.args(["-NoProfile", "-NonInteractive", "-Command", &format!("(New-Object Media.SoundPlayer '{}').PlaySync()", tmp.display())]);
+    proc::hide_window(&mut p);
+    p.status().map_err(|e| e.to_string())?;
+    Ok(())
+}
