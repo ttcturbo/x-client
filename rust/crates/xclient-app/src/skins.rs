@@ -3,14 +3,15 @@
 //! capes (Equip / Hide) and Reset skin. Previews are flat front / back views cut from the PNG
 //! (the React page has a 3D viewer; that is not ported yet).
 
+use crate::input::{InputEvent, TextInput};
 use crate::mods::{btn, note};
 use crate::shell::Shell;
 use crate::theme::*;
-use gpui::{Context, FontWeight, IntoElement, ObjectFit, PathPromptOptions, SharedString, div, img, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, IntoElement, ObjectFit, PathPromptOptions, SharedString, div, img, prelude::*, px};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use xclient_core::{auth, cosmetics, http, js, skins};
+use xclient_core::{auth, cosmetics, http, js, skindex, skins};
 
 #[derive(Clone, Debug, Default)]
 pub struct Lib {
@@ -36,6 +37,16 @@ pub struct SkinsState {
     pub confirming: Option<(String, String)>,
     /// Flat previews by library file path.
     pub previews: HashMap<String, PathBuf>,
+    /// Browse SkinDex (minecraftskins.com): the search box, results so far and paging.
+    pub dex_input: Option<Entity<TextInput>>,
+    pub dex_items: Vec<Value>,
+    pub dex_cape: bool,
+    pub dex_page: u32,
+    pub dex_more: bool,
+    pub dex_busy: bool,
+    pub dex_note: String,
+    /// Result preview images by item id.
+    pub dex_previews: HashMap<String, PathBuf>,
 }
 
 pub fn paths() -> cosmetics::Paths {
@@ -155,10 +166,104 @@ impl Shell {
             return;
         }
         self.skins.loaded = true;
+        let input = cx.new(|cx| TextInput::new("Search minecraftskins.com", cx));
+        cx.subscribe(&input, |this: &mut Shell, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Submit) {
+                this.dex_search(1, cx);
+            }
+        })
+        .detach();
+        self.skins.dex_input = Some(input);
         self.reload_library(cx);
         if self.data.account.is_some() && !cfg!(test) {
             self.reload_profile(true, cx);
         }
+    }
+
+    /// Search SkinDex: page 1 replaces the results, later pages add to them.
+    pub(crate) fn dex_search(&mut self, page: u32, cx: &mut Context<Self>) {
+        if self.skins.dex_busy {
+            return;
+        }
+        let query = self.skins.dex_input.as_ref().map(|i| i.read(cx).text().trim().to_string()).unwrap_or_default();
+        let kind = if self.skins.dex_cape { "cape" } else { "skin" };
+        self.skins.dex_busy = true;
+        self.skins.dex_note = "Searching\u{2026}".into();
+        cx.notify();
+        if cfg!(test) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async move { skindex::search_skindex(&json!({ "query": query, "page": page, "kind": kind }), &|u| skindex::fetch_text(u)) })
+                .await;
+            let _ = this.update(cx, |this, cx| this.finish_dex(r, page, cx));
+        })
+        .detach();
+    }
+
+    pub(crate) fn finish_dex(&mut self, r: Result<Value, String>, page: u32, cx: &mut Context<Self>) {
+        self.skins.dex_busy = false;
+        match r {
+            Err(e) => self.skins.dex_note = e,
+            Ok(v) => {
+                let items: Vec<Value> = v.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+                self.skins.dex_note = if items.is_empty() && page <= 1 { "Nothing found.".into() } else { String::new() };
+                self.skins.dex_more = v.get("hasMore") == Some(&Value::Bool(true));
+                self.skins.dex_page = page;
+                if page <= 1 {
+                    self.skins.dex_items.clear();
+                }
+                let new: Vec<Value> = items.into_iter().filter(|i| !self.skins.dex_items.iter().any(|o| o.get("id") == i.get("id"))).collect();
+                self.skins.dex_items.extend(new.iter().cloned());
+                for it in new {
+                    let (id, url) = (js::or_empty(it.get("id")), js::or_empty(it.get("iconUrl")));
+                    cx.spawn(async move |this, cx| {
+                        let id2 = id.clone();
+                        let task = http::runtime().spawn(async move {
+                            let (code, bytes) = http::get_bytes_following(&url, &[("User-Agent".into(), "X-Client (native launcher)".into())]).await?;
+                            if code != 200 {
+                                return Err(format!("preview {code}"));
+                            }
+                            let dir = preview_dir();
+                            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                            let safe: String = id2.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+                            let dest = dir.join(format!("dex-{safe}.png"));
+                            std::fs::write(&dest, bytes).map_err(|e| e.to_string())?;
+                            Ok::<PathBuf, String>(dest)
+                        });
+                        if let Ok(Ok(p)) = task.await {
+                            let _ = this.update(cx, |this, cx| {
+                                this.skins.dex_previews.insert(id, p);
+                                cx.notify();
+                            });
+                        }
+                    })
+                    .detach();
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Save a SkinDex result into your library.
+    fn dex_save(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(it) = self.skins.dex_items.get(i).cloned() else { return };
+        let kind = if js::or_empty(it.get("kind")) == "cape" { "cape" } else { "skin" };
+        let opts = json!({ "url": it.get("textureUrl"), "kind": kind, "title": it.get("title"), "source": "skindex" });
+        self.status = "Saving\u{2026}".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let task = http::runtime().spawn(async move { cosmetics::import_from_url(&paths(), &opts).await.unwrap_or_else(|e| json!({ "ok": false, "message": e })) });
+            let r = task.await.unwrap_or_else(|e| json!({ "ok": false, "message": e.to_string() }));
+            let _ = this.update(cx, |this, cx| {
+                let m = js::or_empty(r.get("message"));
+                this.status = if m.is_empty() { (if js::truthy(r.get("ok")) { "Saved to your library" } else { "Could not save that" }).into() } else { m.into() };
+                this.reload_library(cx);
+            });
+        })
+        .detach();
     }
 
     fn reload_library(&mut self, cx: &mut Context<Self>) {
@@ -487,6 +592,59 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     }
     page = page.child(section_title("Your capes"));
     page = page.child(if capes.is_empty() { div().child(note("No saved capes yet. Add a cape PNG.")).into_any_element() } else { grid.into_any_element() });
+
+    // Browse SkinDex
+    page = page.child(section_title("Browse SkinDex"));
+    let cape_mode = shell.skins.dex_cape;
+    let mut bar = div().flex().items_center().gap(px(8.));
+    if let Some(input) = &shell.skins.dex_input {
+        bar = bar.child(div().flex_1().child(input.clone()));
+    }
+    bar = bar
+        .child(btn("dex-kind-skin".into(), "Skins", !cape_mode, false).on_click(cx.listener(|this, _, _, cx| {
+            this.skins.dex_cape = false;
+            cx.notify();
+        })))
+        .child(btn("dex-kind-cape".into(), "Capes", cape_mode, false).on_click(cx.listener(|this, _, _, cx| {
+            this.skins.dex_cape = true;
+            cx.notify();
+        })))
+        .child(btn("dex-search".into(), if shell.skins.dex_busy { "Searching\u{2026}" } else { "Search" }, true, false).on_click(cx.listener(|this, _, _, cx| this.dex_search(1, cx))));
+    page = page.child(bar);
+    if !shell.skins.dex_note.is_empty() {
+        page = page.child(note(shell.skins.dex_note.clone()));
+    }
+    if !shell.skins.dex_items.is_empty() {
+        let mut grid = div().flex().flex_wrap().gap(px(12.));
+        for (i, it) in shell.skins.dex_items.iter().enumerate() {
+            let id = js::or_empty(it.get("id"));
+            let art = match shell.skins.dex_previews.get(&id) {
+                Some(p) => img(p.clone()).w(px(150.)).h(px(170.)).object_fit(ObjectFit::Contain).into_any_element(),
+                None => div().w(px(150.)).h(px(170.)).into_any_element(),
+            };
+            grid = grid.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(8.))
+                    .p(px(10.))
+                    .w(px(172.))
+                    .rounded(px(8.))
+                    .bg(bg_panel())
+                    .border_1()
+                    .border_color(line_subtle())
+                    .child(art)
+                    .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).max_w(px(150.)).overflow_hidden().child(js::or_empty(it.get("title"))))
+                    .child(btn(format!("dex-save-{i}").into(), "Save", false, false).on_click(cx.listener(move |this, _, _, cx| this.dex_save(i, cx)))),
+            );
+        }
+        page = page.child(grid);
+        if shell.skins.dex_more {
+            let next = shell.skins.dex_page + 1;
+            page = page.child(div().flex().child(btn("dex-more".into(), "More", false, false).on_click(cx.listener(move |this, _, _, cx| this.dex_search(next, cx)))));
+        }
+    }
 
     // The account's own capes from Mojang
     if who.is_some() {

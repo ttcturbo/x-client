@@ -937,6 +937,25 @@ mod tests {
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert!(s.skins.skins.is_empty(), "second click removes"));
 
+        // Browse SkinDex: a search shows results (paged, no duplicates) with Save buttons.
+        let b = cx.debug_bounds("dex-search").expect("search drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert!(s.skins.dex_busy, "search started"));
+        let item = |n: u32| serde_json::json!({ "id": format!("skindex-{n}"), "title": format!("Skin {n}"), "iconUrl": "https://example.invalid/p.png", "textureUrl": "https://example.invalid/t.png", "kind": "skin" });
+        shell.update(cx, |s, cx| s.finish_dex(Ok(serde_json::json!({ "items": [item(1), item(2)], "hasMore": true })), 1, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("dex-save-1").is_some(), "second result drawn");
+        assert!(cx.debug_bounds("dex-more").is_some(), "more offered");
+        shell.update(cx, |s, cx| s.finish_dex(Ok(serde_json::json!({ "items": [item(2), item(3)], "hasMore": false })), 2, cx));
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.skins.dex_items.len(), 3, "page 2 adds only new ones");
+            assert!(!s.skins.dex_more);
+        });
+        shell.update(cx, |s, cx| s.finish_dex(Err("blocked".into()), 1, cx));
+        shell.read_with(cx, |s, _| assert_eq!(s.skins.dex_note, "blocked"));
+
         // Totem/discs: the X Client totem turns the pack on, reset undoes it; discs list and reset.
         shell.update(cx, |s, cx| s.navigate(Page::Totems, cx));
         cx.run_until_parked();
