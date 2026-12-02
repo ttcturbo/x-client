@@ -6,16 +6,19 @@
 //!
 //! `XCLIENT_APPDATA=<dir>` points it at a copy of `%APPDATA%` instead of the real one.
 
+mod about;
 mod actions;
 mod applog;
 mod data;
 mod game;
+mod input;
 mod login;
 mod library;
 mod logs;
 mod mods;
 mod packs;
 mod play;
+mod shaders;
 mod shell;
 mod theme;
 mod ui_prefs;

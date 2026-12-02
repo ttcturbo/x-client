@@ -66,6 +66,7 @@ pub struct Shell {
     pub signing_in: bool,
     pub logs: crate::logs::LogsState,
     pub mods: crate::mods::ModsState,
+    pub shaders: crate::shaders::ShadersState,
 }
 
 impl Shell {
@@ -90,6 +91,7 @@ impl Shell {
             signing_in: false,
             logs: crate::logs::LogsState::load(),
             mods: Default::default(),
+            shaders: crate::shaders::ShadersState::new(cx),
         };
         me.load_servers(cx);
         me.watch_inbox(window, cx);
@@ -431,6 +433,8 @@ impl Shell {
             Page::Play => play::render(self, cx).into_any_element(),
             Page::Logs => crate::logs::render(self, cx).into_any_element(),
             Page::Library => crate::mods::render(self, cx).into_any_element(),
+            Page::Shaders => crate::shaders::render(self, cx).into_any_element(),
+            Page::About => crate::about::render().into_any_element(),
             Page::Packs => crate::packs::render(self, crate::packs::Kind::ModPack, cx).into_any_element(),
             Page::Resources => crate::packs::render(self, crate::packs::Kind::ResourcePack, cx).into_any_element(),
             other => div()
@@ -581,6 +585,37 @@ mod tests {
         shell.read_with(cx, |s, _| assert_eq!(s.status.as_ref(), "Pick .mrpack or .zip files to import"));
         shell.update(cx, |s, cx| s.navigate(Page::Packs, cx));
         cx.run_until_parked();
+
+        // Shaders: add a pack, make it active, turn shaders off.
+        let pack = dir.join("Complementary_v5.zip");
+        std::fs::write(&pack, b"PK").unwrap();
+        shell.update(cx, |s, cx| {
+            s.navigate(Page::Shaders, cx);
+            s.add_shader_files(vec![pack.clone()], cx);
+        });
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.status.as_ref(), "Added 1 shader pack");
+            assert_eq!(s.shaders.packs.len(), 1);
+            assert_eq!(s.shaders.packs[0].name, "Complementary_v5.zip");
+            assert!(s.shaders.active.is_none());
+        });
+        shell.update(cx, |s, cx| s.select_shader(Some("Complementary_v5.zip".into()), cx));
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.shaders.active.as_deref(), Some("Complementary_v5.zip"));
+            assert_eq!(s.status.as_ref(), "Complementary_v5.zip will load next time you launch");
+        });
+        shell.update(cx, |s, cx| s.select_shader(None, cx));
+        shell.read_with(cx, |s, _| {
+            assert!(s.shaders.active.is_none());
+            assert_eq!(s.status.as_ref(), "Shaders off");
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("shader-off").is_some(), "Shaders page drawn");
+
+        shell.update(cx, |s, cx| s.navigate(Page::About, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("about-head").is_some(), "About drawn");
 
         // Logs: lines arrive, the filters narrow them and are remembered, Copy fills the clipboard.
         let nav = cx.debug_bounds("nav-Logs").expect("nav drawn");
