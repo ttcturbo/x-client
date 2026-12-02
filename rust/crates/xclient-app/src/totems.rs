@@ -2,7 +2,7 @@
 //! totem of undying's texture and pop sound, and the music discs' songs. First pass: apply the
 //! X Client totem or a PNG / resource pack, reset it; pick the pop sound (built-in, saved, a new
 //! file with a clip start); per disc, choose a song file or a YouTube link, jukebox / ears, reset.
-//! Not yet: the texture editor, the sound waveform, disc volume, the Video HUD card.
+//! Not yet: the texture editor, the sound waveform, disc volume, (the Video HUD card is here).
 
 use crate::input::{InputEvent, TextInput};
 use crate::mods::{btn, note};
@@ -33,6 +33,9 @@ pub struct TotemsState {
     /// The disc the YouTube link applies to.
     pub selected_disc: String,
     pub youtube: Entity<TextInput>,
+    /// The Video HUD link.
+    pub video: Entity<TextInput>,
+    pub video_note: String,
 }
 
 impl TotemsState {
@@ -44,7 +47,14 @@ impl TotemsState {
             }
         })
         .detach();
-        Self { loaded: false, totem: None, discs: None, busy: false, clip: None, selected_disc: "13".into(), youtube }
+        let video = cx.new(|cx| TextInput::new("YouTube link or direct video URL", cx));
+        cx.subscribe(&video, |this: &mut Shell, _, ev: &InputEvent, cx| {
+            if matches!(ev, InputEvent::Submit) {
+                this.play_video(cx);
+            }
+        })
+        .detach();
+        Self { loaded: false, totem: None, discs: None, busy: false, clip: None, selected_disc: "13".into(), youtube, video, video_note: String::new() }
     }
 }
 
@@ -211,6 +221,36 @@ impl Shell {
     fn disc_file(&mut self, disc: String, path: PathBuf, cx: &mut Context<Self>) {
         let file = path.to_string_lossy().into_owned();
         self.totem_task(move || discs::apply_file(&disc_paths(), &json!({ "discId": disc, "filePath": file })), cx);
+    }
+
+    fn play_video(&mut self, cx: &mut Context<Self>) {
+        let url = self.totems.video.read(cx).text().trim().to_string();
+        if url.is_empty() || cfg!(test) {
+            return;
+        }
+        self.totems.video_note = "Starting the player…".into();
+        cx.notify();
+        let v = crate::overlay::host::video();
+        cx.spawn(async move |this, cx| {
+            let task = http::runtime().spawn(async move { v.play(&json!(url)).await });
+            let r = match task.await {
+                Ok(Ok(r)) => r,
+                Ok(Err(e)) => json!({ "ok": false, "message": e }),
+                Err(e) => json!({ "ok": false, "message": e.to_string() }),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.totems.video_note = js::or_empty(r.get("message"));
+                this.status = this.totems.video_note.clone().into();
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn stop_video(&mut self, cx: &mut Context<Self>) {
+        let r = crate::overlay::host::stop_video();
+        self.totems.video_note = js::or_empty(r.get("message"));
+        cx.notify();
     }
 
     fn disc_from_youtube(&mut self, cx: &mut Context<Self>) {
@@ -503,5 +543,12 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .child(div().flex().child(btn("discs-reset-all".into(), "Reset all discs", false, true).on_click(cx.listener(|this, _, _, cx| this.discs_reset_all(cx)))));
         }
     }
-    page.child(dcard)
+    let vnote = shell.totems.video_note.clone();
+    let vcard = card()
+        .child(title("Video HUD"))
+        .child(div().text_size(px(12.)).text_color(text_dim()).child("Plays in a small window at the top right of your screen, on top of Minecraft. It clicks straight through. Open chat and hover it to pause, skip, scrub, drag or resize it. No relog needed."))
+        .child(div().flex().items_center().gap(px(8.)).child(div().flex_1().child(shell.totems.video.clone())).child(btn("video-play".into(), "Play", true, false).on_click(cx.listener(|this, _, _, cx| this.play_video(cx)))).child(btn("video-stop".into(), "Stop", false, false).on_click(cx.listener(|this, _, _, cx| this.stop_video(cx)))))
+        .when(!vnote.is_empty(), |x| x.child(div().text_size(px(12.)).text_color(text_mute()).child(vnote.clone())));
+    page = page.child(dcard);
+    page.child(vcard)
 }

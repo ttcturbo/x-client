@@ -16,9 +16,10 @@ use tao::dpi::{PhysicalPosition, PhysicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 use tao::window::{Window, WindowBuilder, WindowId};
-use wry::WebViewBuilder;
+use wry::{WebViewBuilder, WebViewBuilderExtWindows};
 
 const SHIM: &str = include_str!("shim.js");
+const SHIM_VIDEO: &str = include_str!("shim_video.js");
 
 static OUT: Mutex<()> = Mutex::new(());
 
@@ -33,6 +34,9 @@ pub fn emit(v: Value) {
 struct Win {
     window: Window,
     view: wry::WebView,
+    /// An off-screen player for the game (video_mod): captured to frames instead of shown.
+    capture: bool,
+    last: Vec<u8>,
 }
 
 fn f(v: &Value, k: &str) -> Option<f64> {
@@ -54,6 +58,18 @@ pub fn run() {
         let _ = proxy.send_event(json!({ "cmd": "quit" }));
     });
     let mut wins: HashMap<u64, Win> = HashMap::new();
+    let mut fps: u32 = 30;
+    let tick_proxy = event_loop.create_proxy();
+    std::thread::spawn(move || {
+        // Frame pacing for off-screen players; ticks are cheap when there is nothing to capture.
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(16));
+            if tick_proxy.send_event(json!({ "cmd": "tick_wake" })).is_err() {
+                break;
+            }
+        }
+    });
+    let mut last_tick = std::time::Instant::now();
     let mut by_window: HashMap<WindowId, u64> = HashMap::new();
     emit(json!({ "ev": "ready" }));
 
@@ -71,6 +87,11 @@ pub fn run() {
                         let kind = cmd.get("kind").and_then(Value::as_str).unwrap_or("hud").to_string();
                         let b = cmd.get("bounds").cloned().unwrap_or(Value::Null);
                         let (w, h) = (f(&b, "width").unwrap_or(1000.0), f(&b, "height").unwrap_or(680.0));
+                        let video = kind == "video" || kind == "video_mod";
+                        let capture = kind == "video_mod";
+                        let scale = f(&cmd, "scale").unwrap_or(1.0);
+                        let root = cmd.get("root").and_then(Value::as_str).unwrap_or("").to_string();
+                        let (w, h) = if capture { (w * scale, h * scale) } else { (w, h) };
                         let mut wb = WindowBuilder::new().with_title("X Client overlay").with_decorations(false).with_transparent(true).with_visible(false).with_always_on_top(true).with_resizable(false).with_inner_size(PhysicalSize::new(w.max(1.0), h.max(1.0)));
                         if let (Some(x), Some(y)) = (f(&b, "x"), f(&b, "y")) {
                             wb = wb.with_position(PhysicalPosition::new(x, y));
@@ -84,13 +105,16 @@ pub fn run() {
                             emit(json!({ "ev": "closed", "id": id }));
                             return;
                         };
-                        if kind == "hud" {
+                        if kind == "hud" || kind == "video" || capture {
                             let _ = window.set_ignore_cursor_events(true);
                         }
-                        let view = WebViewBuilder::new()
+                        if capture {
+                            make_invisible(&window);
+                        }
+                        let mut vb = WebViewBuilder::new()
                             .with_transparent(true)
                             .with_background_color((0, 0, 0, 0))
-                            .with_initialization_script(SHIM)
+                            .with_initialization_script(if video { SHIM_VIDEO } else { SHIM })
                             .with_ipc_handler(move |req| {
                                 if let Ok(mut v) = serde_json::from_str::<Value>(req.body()) {
                                     v["ev"] = json!("ipc");
@@ -98,11 +122,27 @@ pub fn run() {
                                     emit(v);
                                 }
                             })
-                            .build(&window);
+                            ;
+                        if video {
+                            // YouTube refuses pages with no referrer (file://): serve the page from an http origin.
+                            vb = vb
+                                .with_additional_browser_args("--autoplay-policy=no-user-gesture-required --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection")
+                                .with_custom_protocol("xclient".into(), move |_, req| serve_overlay_file(&root, req.uri().path()))
+                                .with_on_page_load_handler(move |ev, _| {
+                                    if matches!(ev, wry::PageLoadEvent::Finished) {
+                                        emit(json!({ "ev": "loaded", "id": id }));
+                                    }
+                                });
+                        }
+                        let view = vb.build(&window);
                         match view {
                             Ok(view) => {
+                                if capture {
+                                    let dpr = window.scale_factor();
+                                    let _ = view.zoom(if dpr > 0.0 { scale / dpr } else { 1.0 });
+                                }
                                 by_window.insert(window.id(), id);
-                                wins.insert(id, Win { window, view });
+                                wins.insert(id, Win { window, view, capture, last: Vec::new() });
                             }
                             Err(e) => {
                                 eprintln!("overlay window {id}: {e}");
@@ -112,7 +152,7 @@ pub fn run() {
                     }
                     "load" => {
                         if let (Some(w), Some(file)) = (wins.get(&id), cmd.get("file").and_then(Value::as_str)) {
-                            let url = format!("file:///{}", file.replace('\\', "/"));
+                            let url = if file.starts_with("http") { file.to_string() } else { format!("file:///{}", file.replace('\\', "/")) };
                             let _ = w.view.load_url(&url);
                         }
                     }
@@ -189,6 +229,38 @@ pub fn run() {
                             let _ = w.view.evaluate_script(&format!("window.__xcResolve&&window.__xcResolve({rid},{v})"));
                         }
                     }
+                    "frame_rate" => {
+                        fps = (cmd.get("fps").and_then(Value::as_u64).unwrap_or(30) as u32).clamp(1, 60);
+                    }
+                    "invalidate" => {
+                        if let Some(w) = wins.get_mut(&id) {
+                            w.last.clear();
+                        }
+                    }
+                    "tick_wake" => {
+                        if wins.values().any(|w| w.capture) && last_tick.elapsed() >= std::time::Duration::from_millis(1000 / fps as u64 - 1) {
+                            last_tick = std::time::Instant::now();
+                            for (wid, w) in wins.iter_mut().filter(|(_, w)| w.capture) {
+                                capture_frame(*wid, w);
+                            }
+                        }
+                    }
+                    "tick" => {
+                        for (wid, w) in wins.iter_mut().filter(|(_, w)| w.capture) {
+                            capture_frame(*wid, w);
+                        }
+                    }
+                    "input" => {
+                        if let Some(w) = wins.get(&id) {
+                            let ev = cmd.get("event").cloned().unwrap_or(Value::Null);
+                            let _ = w.view.evaluate_script(&format!("window.__xcInput&&window.__xcInput({ev})"));
+                        }
+                    }
+                    "blur" => {
+                        if let Some(w) = wins.get(&id) {
+                            let _ = w.view.focus_parent();
+                        }
+                    }
                     "hook" => hook(cmd.get("on").and_then(Value::as_bool).unwrap_or(false)),
                     _ => {}
                 }
@@ -211,6 +283,122 @@ pub fn run() {
 fn hwnd(window: &Window) -> isize {
     use tao::platform::windows::WindowExtWindows;
     window.hwnd() as isize
+}
+
+fn serve_overlay_file(root: &str, path: &str) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> {
+    let rel = path.trim_start_matches('/');
+    let file = std::path::Path::new(root).join(rel);
+    let ok = !rel.contains("..") && file.is_file();
+    let bytes = if ok { std::fs::read(&file).unwrap_or_default() } else { Vec::new() };
+    let mime = match file.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript",
+        "css" => "text/css",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        _ => "application/octet-stream",
+    };
+    wry::http::Response::builder().status(if ok { 200 } else { 404 }).header("Content-Type", mime).body(std::borrow::Cow::Owned(bytes)).unwrap()
+}
+
+/// A layered, click-through, never-activated window at alpha 0: it keeps rendering (so it can be
+/// captured) without ever being seen or touched.
+fn make_invisible(window: &Window) {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongW, LWA_ALPHA, SetLayeredWindowAttributes, SetWindowLongW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT};
+        let h = hwnd(window) as _;
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        SetWindowLongW(h, GWL_EXSTYLE, (ex | WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT) as i32);
+        SetLayeredWindowAttributes(h, 0, 1, LWA_ALPHA);
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// Grab the window's pixels (BGRA, opaque) with PrintWindow. Returns (width, height, bytes).
+pub fn grab(window: &Window) -> Option<(usize, usize, Vec<u8>)> {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject};
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect;
+        unsafe extern "system" {
+            fn PrintWindow(hwnd: isize, hdc: isize, flags: u32) -> i32;
+        }
+        let h = hwnd(window);
+        let mut rc = std::mem::zeroed();
+        GetClientRect(h as _, &mut rc);
+        let (w, ht) = ((rc.right - rc.left) as usize, (rc.bottom - rc.top) as usize);
+        if w == 0 || ht == 0 {
+            return None;
+        }
+        let screen = GetDC(0 as _);
+        let dc = CreateCompatibleDC(screen);
+        let mut bmi: BITMAPINFO = std::mem::zeroed();
+        bmi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w as i32, biHeight: -(ht as i32), biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
+        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+        let bmp = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, 0 as _, 0);
+        let mut out = None;
+        if !bmp.is_null() && !bits.is_null() {
+            let old = SelectObject(dc, bmp);
+            // PW_CLIENTONLY | PW_RENDERFULLCONTENT
+            if PrintWindow(h, dc as isize, 1 | 2) != 0 {
+                let mut v = std::slice::from_raw_parts(bits as *const u8, w * ht * 4).to_vec();
+                for px in v.chunks_exact_mut(4) {
+                    px[3] = 255;
+                }
+                out = Some((w, ht, v));
+            }
+            SelectObject(dc, old);
+        }
+        if !bmp.is_null() {
+            DeleteObject(bmp);
+        }
+        DeleteDC(dc);
+        ReleaseDC(0 as _, screen);
+        out
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+/// Send the part of the picture that changed since the last frame.
+fn capture_frame(id: u64, w: &mut Win) {
+    use base64::Engine;
+    let Some((fw, fh, px)) = grab(&w.window) else { return };
+    let (mut x0, mut y0, mut x1, mut y1) = (fw, fh, 0usize, 0usize);
+    if w.last.len() != px.len() {
+        (x0, y0, x1, y1) = (0, 0, fw, fh);
+    } else {
+        for y in 0..fh {
+            let row = y * fw * 4;
+            if w.last[row..row + fw * 4] == px[row..row + fw * 4] {
+                continue;
+            }
+            y0 = y0.min(y);
+            y1 = y1.max(y + 1);
+            for x in 0..fw {
+                if w.last[row + x * 4..row + x * 4 + 4] != px[row + x * 4..row + x * 4 + 4] {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x + 1);
+                }
+            }
+        }
+    }
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let mut patch = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+    for y in y0..y1 {
+        patch.extend_from_slice(&px[(y * fw + x0) * 4..(y * fw + x1) * 4]);
+    }
+    w.last = px;
+    emit(json!({ "ev": "frame", "id": id, "fw": fw, "fh": fh, "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "b64": base64::engine::general_purpose::STANDARD.encode(&patch) }));
 }
 
 /// ShowWindow(SW_SHOWNOACTIVATE) so the overlay never takes the game's focus.

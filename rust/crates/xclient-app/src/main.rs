@@ -44,6 +44,9 @@ fn main() {
         login::run_helper();
         return;
     }
+    if std::env::args().any(|a| a == "--overlay-selftest") {
+        std::process::exit(if overlay::host::selftest() { 0 } else { 1 });
+    }
     if std::env::args().any(|a| a == "--overlay-host") {
         overlay::helper::run();
         return;
