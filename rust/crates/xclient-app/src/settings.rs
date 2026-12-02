@@ -35,6 +35,13 @@ pub struct SettingsState {
     /// The exported code, while shown.
     pub share_code: Option<String>,
     pub share_busy: bool,
+    /// What Java the profile's Minecraft version needs (get_java_requirement), and for which version.
+    pub java: Option<Value>,
+    java_for: String,
+    pub java_busy: bool,
+    pub java_progress: (f64, String),
+    /// A download waiting for "Download" / "Cancel": (major, label).
+    pub java_confirm: Option<(u32, String)>,
 }
 
 impl SettingsState {
@@ -58,7 +65,7 @@ impl SettingsState {
             fields.push(input);
         }
         let import = cx.new(|cx| TextInput::new("Paste a short code (e.g. XSH3USDLZ02)", cx));
-        Self { rename, fields, synced: String::new(), generation: 0, import, share_code: None, share_busy: false }
+        Self { rename, fields, synced: String::new(), generation: 0, import, share_code: None, share_busy: false, java: None, java_for: String::new(), java_busy: false, java_progress: (0.0, String::new()), java_confirm: None }
     }
 }
 
@@ -334,6 +341,98 @@ impl Shell {
         cx.notify();
     }
 
+    /// Look up the Java this profile needs (off the UI thread: the system search runs java).
+    pub(crate) fn refresh_java(&mut self, cx: &mut Context<Self>) {
+        let mc = self.data.profile().mc_version.clone();
+        self.settings.java_for = mc.clone();
+        let app = data::app_data().to_string_lossy().into_owned();
+        let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+        if cfg!(test) {
+            self.settings.java = xclient_core::java_runtime::get_java_requirement(&app, Some(&json!(mc)), &pf, None).ok();
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let mc2 = mc.clone();
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let find = |major: i64| json!(xclient_core::launch_env::find_java(major as u32));
+                    xclient_core::java_runtime::get_java_requirement(&app, Some(&json!(mc2)), &pf, Some(&find)).ok()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.settings.java_for == mc {
+                    this.settings.java = found;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Download one Java runtime (the user has said yes), showing its progress.
+    fn download_java(&mut self, major: u32, label: String, cx: &mut Context<Self>) {
+        self.settings.java_confirm = None;
+        if self.settings.java_busy {
+            return;
+        }
+        self.settings.java_busy = true;
+        self.settings.java_progress = (0.0, format!("Looking up {label}\u{2026}"));
+        self.status = format!("Downloading {label}\u{2026}").into();
+        crate::applog::info(&self.status);
+        cx.notify();
+        if cfg!(test) {
+            return;
+        }
+        let shared = std::sync::Arc::new(std::sync::Mutex::new((0.0f64, String::new())));
+        let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (shared2, finished2) = (shared.clone(), finished.clone());
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                if finished2.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                let (pct, msg) = shared2.lock().map(|g| g.clone()).unwrap_or_default();
+                if this.update(cx, |this, cx| {
+                    this.settings.java_progress = (pct, msg);
+                    cx.notify();
+                }).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            let app = data::app_data().to_string_lossy().into_owned();
+            let task = xclient_core::http::runtime().spawn(crate::game::off_thread(
+                move || async move {
+                    let log = |l: String| xclient_core::game_log::log(&l, "info");
+                    let progress = |p: Value| {
+                        if let Ok(mut g) = shared.lock() {
+                            *g = (js::to_number(p.get("percent")), js::or_empty(p.get("message")));
+                        }
+                    };
+                    xclient_core::java_runtime::install_java_runtime(&app, Some(major as f64), &log, &progress).await
+                },
+                Err,
+            ));
+            let r = task.await.unwrap_or_else(|e| Err(e.to_string()));
+            finished.store(true, std::sync::atomic::Ordering::Relaxed);
+            let _ = this.update(cx, |this, cx| {
+                this.settings.java_busy = false;
+                this.status = match r {
+                    Ok(v) => js::or_empty(v.get("message")).into(),
+                    Err(e) => e.into(),
+                };
+                crate::applog::info(&this.status);
+                this.refresh_java(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn set_memory(&mut self, gb: u32, cx: &mut Context<Self>) {
         self.status = match self.edit_state(|st| library::set_profile_field(st, "memoryMaxGb", json!(gb))) {
             Ok(_) => format!("Memory set to {gb} GB").into(),
@@ -388,6 +487,10 @@ fn toggle(id: &'static str, on: bool) -> gpui::Stateful<gpui::Div> {
     btn(id.into(), if on { "On" } else { "Off" }, on, false)
 }
 
+fn stat_owned(label: String, value: String) -> impl IntoElement {
+    div().flex().justify_between().text_size(px(13.)).child(div().text_color(text_dim()).child(label)).child(div().child(value))
+}
+
 fn stat(label: &'static str, value: String) -> impl IntoElement {
     div()
         .flex()
@@ -399,6 +502,9 @@ fn stat(label: &'static str, value: String) -> impl IntoElement {
 
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     shell.sync_settings_inputs(cx);
+    if shell.settings.java_for != shell.data.profile().mc_version {
+        shell.refresh_java(cx);
+    }
     let profile = shell.data.profile().clone();
     let state = crate::mods::load_state();
     let active = state.get("profiles").and_then(Value::as_array).and_then(|l| l.iter().find(|p| xclient_core::js::or_empty(p.get("id")) == profile.id)).cloned().unwrap_or(Value::Null);
@@ -548,6 +654,86 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(div().flex().child(btn("settings-import".into(), if busy { "Importing\u{2026}" } else { "Import profile" }, true, false).on_click(cx.listener(|this, _, _, cx| this.import_code(cx)))));
     let share = section("Share profile code", "Export the active profile as a short code (about 10 to 15 characters) you can send to friends. They paste it here to import your version, loader, RAM, and mods list.").child(share_card);
 
+    // Java runtimes
+    let java = shell.settings.java.clone();
+    let busy_java = shell.settings.java_busy;
+    let mc = profile.mc_version.clone();
+    let (needed_text, needs_download, need_major, need_label) = match &java {
+        None => (format!("Checking Java for Minecraft {mc}\u{2026}"), false, 0, String::new()),
+        Some(j) => {
+            let label = js::or_empty(j.get("label"));
+            let ready = j.get("ready") == Some(&Value::Bool(true));
+            let tail = if ready { if js::truthy(j.get("localJava")) { " \u{b7} installed locally" } else { " \u{b7} found on this PC" } } else { " \u{b7} not installed yet" };
+            (format!("{label} for Minecraft {mc}{tail}"), !ready, js::to_number(j.get("major")) as u32, label)
+        }
+    };
+    let installed: Vec<Value> = java.as_ref().and_then(|j| j.get("installed")).and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut jcard = card().child(row_copy("Needed for this profile", needed_text));
+    if needs_download && !busy_java {
+        let l = need_label.clone();
+        jcard = jcard.child(div().flex().child(btn("java-need-download".into(), format!("Download {need_label}"), true, false).on_click(cx.listener(move |this, _, _, cx| {
+            this.settings.java_confirm = Some((need_major, l.clone()));
+            cx.notify();
+        }))));
+    }
+    if let Some((major, label)) = shell.settings.java_confirm.clone() {
+        let l2 = label.clone();
+        jcard = jcard.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .p(px(12.))
+                .rounded(px(6.))
+                .bg(bg_elevated())
+                .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(format!("Download {label} into X Client?")))
+                .child(note("It installs under %AppData%\\.xclient\\runtime and is only used by this launcher."))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(btn("java-confirm-yes".into(), "Download", true, false).on_click(cx.listener(move |this, _, _, cx| this.download_java(major, l2.clone(), cx))))
+                        .child(btn("java-confirm-no".into(), "Cancel", false, false).on_click(cx.listener(|this, _, _, cx| {
+                            this.settings.java_confirm = None;
+                            cx.notify();
+                        }))),
+                ),
+        );
+    }
+    if busy_java {
+        let (pct, msg) = shell.settings.java_progress.clone();
+        let pct = pct.clamp(0.0, 100.0);
+        jcard = jcard.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(div().h(px(6.)).w_full().rounded(px(3.)).bg(bg_elevated()).child(div().h_full().rounded(px(3.)).bg(accent()).w(gpui::relative((pct / 100.0) as f32))))
+                .child(div().flex().justify_between().text_size(px(12.)).text_color(text_dim()).child(if msg.is_empty() { "Downloading\u{2026}".to_string() } else { msg }).child(format!("{}%", pct.round()))),
+        );
+    }
+    jcard = jcard.child(div().h(px(1.)).bg(line_subtle())).child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Installed locally"));
+    if installed.is_empty() {
+        jcard = jcard.child(note("None yet. Play will ask to download one when needed."));
+    } else {
+        for rt in &installed {
+            jcard = jcard.child(stat_owned(js::or_empty(rt.get("label")), "Ready".into()));
+        }
+    }
+    jcard = jcard.child(div().h(px(1.)).bg(line_subtle())).child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child("Download other versions"));
+    let mut other = div().flex().flex_wrap().gap(px(8.));
+    for (major, label) in [(8u32, "Java 8"), (17, "Java 17"), (21, "Java 21"), (25, "Java 25")] {
+        let have = installed.iter().any(|r| js::to_number(r.get("major")) as u32 == major || js::or_empty(r.get("label")) == label);
+        let usable = !busy_java && !have;
+        other = other.child(div().when(!usable, |d| d.opacity(0.4)).child(btn(format!("java-get-{major}").into(), if have { format!("{label} installed") } else { format!("Get {label}") }, false, false).on_click(cx.listener(move |this, _, _, cx| {
+            if usable {
+                this.settings.java_confirm = Some((major, label.to_string()));
+                cx.notify();
+            }
+        }))));
+    }
+    let java_section = section("Java runtimes", "X Client downloads Java into %AppData%\\.xclient\\runtime when a version is missing. You'll always be asked before a download starts.").child(jcard.child(other));
+
     // FPS Boost
     let fps = xclient_core::performance::load_settings(&data::app_data().to_string_lossy());
     let fps_on = |k: &str| fps.get(k) == Some(&Value::Bool(true));
@@ -656,6 +842,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(fps_section)
         .child(memory)
         .child(launch)
+        .child(java_section)
         .child(folder)
         .child(details)
 }

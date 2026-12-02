@@ -768,6 +768,19 @@ mod tests {
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
 
+        // Java runtimes: the profile's version needs a runtime; Download asks first, Cancel backs out.
+        shell.read_with(cx, |s, _| assert!(s.settings.java.is_some(), "requirement looked up"));
+        let b = cx.debug_bounds("java-get-17").expect("other versions listed");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.settings.java_confirm, Some((17, "Java 17".to_string()))));
+        let b = cx.debug_bounds("java-confirm-no").expect("confirm drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert!(s.settings.java_confirm.is_none() && !s.settings.java_busy, "cancel starts nothing");
+        });
+
         // Privacy starts on (the default); Off then On again. The clock is the shared appearance file.
         let privacy = |dir: &std::path::Path| xclient_core::privacy::is_local_only(Some(dir));
         assert!(privacy(&dir));
