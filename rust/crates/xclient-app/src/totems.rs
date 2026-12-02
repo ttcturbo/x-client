@@ -20,6 +20,8 @@ pub struct ClipPick {
     pub name: String,
     pub duration: f64,
     pub start: f64,
+    /// Loudness across the file (0..1), filled in the background.
+    pub peaks: Vec<f32>,
 }
 
 pub struct TotemsState {
@@ -108,6 +110,26 @@ impl Shell {
         .detach();
     }
 
+    /// Decode the pending clip's waveform (ffmpeg) without blocking the window.
+    fn load_peaks(&mut self, cx: &mut Context<Self>) {
+        let Some(c) = self.totems.clip.as_ref() else { return };
+        if cfg!(test) {
+            return;
+        }
+        let file = c.file.clone();
+        cx.spawn(async move |this, cx| {
+            let f2 = file.clone();
+            let p = cx.background_executor().spawn(async move { crate::record::peaks(&f2, 120) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(c) = this.totems.clip.as_mut().filter(|c| c.file == file) {
+                    c.peaks = p;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(crate) fn finish_totem_task(&mut self, r: Result<Value, String>, cx: &mut Context<Self>) {
         self.totems.busy = false;
         match r {
@@ -120,7 +142,9 @@ impl Shell {
                         name: js::or_empty(v.get("clipName")),
                         duration: js::to_number(v.get("duration")).max(0.0),
                         start: 0.0,
+                        peaks: vec![],
                     });
+                    self.load_peaks(cx);
                 } else if js::truthy(v.get("ok")) {
                     self.totems.clip = None;
                 }
@@ -149,7 +173,7 @@ impl Shell {
         self.totem_task(|| totem::clear_totem(&totem_paths()), cx);
     }
 
-    fn totem_texture_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(crate) fn totem_texture_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let file = path.to_string_lossy().into_owned();
         self.totem_task(move || totem::apply_texture(&totem_paths(), &json!({ "filePath": file })), cx);
     }
@@ -304,6 +328,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .gap(px(8.))
                     .child(btn("totem-x".into(), "X Client totem", true, false).on_click(cx.listener(|this, _, _, cx| this.apply_x_totem(cx))))
                     .child(btn("totem-texture".into(), "Choose PNG or pack\u{2026}", false, false).on_click(cx.listener(|this, _, _, cx| this.pick_one("Use as totem", |s, f, cx| s.totem_texture_file(f, cx), cx))))
+                    .child(btn("totem-draw".into(), "Draw one\u{2026}", false, false).on_click(cx.listener(|this, _, _, cx| this.open_paint(cx))))
                     .child(btn("totem-reset".into(), "Reset texture", false, true).on_click(cx.listener(|this, _, _, cx| this.reset_totem(cx)))),
             ),
         )
@@ -330,6 +355,34 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .rounded(px(6.))
                 .bg(bg_elevated())
                 .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(format!("{} is {:.1}s. Pick the 3.42s clip.", c.name, c.duration)))
+                .child({
+                    // the waveform: click a bar to start the clip there; the purple bars are the 3.42 s that play
+                    let n = c.peaks.len();
+                    let mut bars = div().flex().items_center().gap(px(1.)).h(px(56.));
+                    for (i, p) in c.peaks.iter().enumerate() {
+                        let t = i as f64 / n.max(1) as f64 * c.duration;
+                        let inside = t >= c.start && t < c.start + 3.42;
+                        let at = t.min(max);
+                        bars = bars.child(
+                            div()
+                                .id(SharedString::from(format!("wave-{i}")))
+                                .debug_selector(move || format!("wave-{i}"))
+                                .cursor_pointer()
+                                .h_full()
+                                .w(px(4.))
+                                .flex()
+                                .items_center()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(c) = this.totems.clip.as_mut() {
+                                        c.start = at;
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(div().w_full().h(px((p * 52.0).max(2.0))).rounded(px(1.)).bg(if inside { accent() } else { text_mute() })),
+                        );
+                    }
+                    if n == 0 { div().text_size(px(12.)).text_color(text_mute()).child("Drawing the waveform… (needs ffmpeg)").into_any_element() } else { bars.into_any_element() }
+                })
                 .child(
                     div()
                         .flex()

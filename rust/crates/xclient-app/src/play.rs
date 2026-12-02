@@ -48,6 +48,9 @@ fn button(id: &'static str, label: &'static str, primary: bool) -> gpui::Statefu
 }
 
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
+    // the 3D character stands in the hero: the worn skin, drawn by the Skins page's renderer
+    shell.ensure_skins(cx);
+    let character = shell.skins.v3.img.clone();
     let d = &shell.data;
     let p = d.profile().clone();
     let signed_in = d.account.is_some();
@@ -115,6 +118,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .text_color(gpui::rgba(0xffffff06))
                 .child("X"),
         )
+        .children(character.map(|p| div().id("hero-character").absolute().right(px(40.)).bottom(px(10.)).w(px(280.)).h(px(340.)).child(gpui::img(p).w(px(280.)).h(px(340.)).object_fit(gpui::ObjectFit::Contain))))
         .child(copy);
 
     let servers = match &shell.servers {

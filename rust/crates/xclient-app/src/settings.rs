@@ -1195,6 +1195,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(crosshair)
         .child(discord)
         .child(crate::record::card_view(shell, cx))
+        .child(crate::record::font_card(cx))
         .child(startup)
         .child(shortcuts)
         .child(accounts_section)

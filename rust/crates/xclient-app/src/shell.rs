@@ -64,6 +64,7 @@ pub struct Shell {
     /// The Incompatible mods window's payload while it is open.
     pub incompatible: Option<serde_json::Value>,
     pub detail: Option<crate::moddetail::Detail>,
+    pub paint: Option<crate::paint::Paint>,
     pub rec: crate::record::Rec,
     pub progress: (f64, SharedString),
     pub game_running: bool,
@@ -106,6 +107,7 @@ impl Shell {
             launching: false,
             incompatible: None,
             detail: None,
+            paint: None,
             rec: crate::record::Rec::load_prefs(),
             progress: (0.0, "".into()),
             game_running: false,
@@ -537,6 +539,7 @@ impl Render for Shell {
                                     .when(self.launching, |d| d.child(crate::logs::launch_overlay(self, cx)))
                                     .children(if self.page == Page::Screenshots { crate::screenshots::lightbox(self, cx) } else { None })
                                     .children(crate::moddetail::modal(self, cx))
+                                    .children(crate::paint::modal(self, cx))
                                     .children(crate::incompat::modal(self, cx)),
                             )
                             .child(self.status_bar()),

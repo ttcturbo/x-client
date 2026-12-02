@@ -28,6 +28,7 @@ mod shell;
 mod discord;
 mod incompat;
 mod moddetail;
+mod paint;
 mod record;
 mod skin3d;
 mod theme;

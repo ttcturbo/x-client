@@ -55,11 +55,44 @@ pub fn watch_commands() {
     );
 }
 
-fn ffmpeg() -> Option<String> {
+pub(crate) fn ffmpeg() -> Option<String> {
     let mut c: Vec<String> = crate::game::bundled_ffmpeg().into_iter().collect();
     let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
     c.extend([r"C:\ffmpeg\bin\ffmpeg.exe".to_string(), format!(r"{local}\Microsoft\WinGet\Links\ffmpeg.exe"), r"C:\ProgramData\chocolatey\bin\ffmpeg.exe".to_string(), "ffmpeg".to_string()]);
     c.into_iter().find(|p| (!(p.contains('\\') || p.contains('/')) || std::path::Path::new(p).exists()) && proc::runs(p, "-version", std::time::Duration::from_millis(4000)))
+}
+
+/// Loudness of each of `buckets` equal slices of a sound file (0..1), decoded by ffmpeg to 4 kHz mono.
+pub fn peaks(file: &str, buckets: usize) -> Vec<f32> {
+    let Some(ff) = ffmpeg() else { return vec![] };
+    let mut c = Command::new(ff);
+    c.args(["-v", "error", "-i", file, "-ac", "1", "-ar", "4000", "-f", "s16le", "-"]);
+    proc::hide_window(&mut c);
+    let Ok(out) = c.output() else { return vec![] };
+    peaks_of(&out.stdout, buckets)
+}
+
+/// The loudest sample per slice of little-endian 16-bit mono PCM, scaled so the loudest slice is 1.
+pub fn peaks_of(pcm: &[u8], buckets: usize) -> Vec<f32> {
+    let n = pcm.len() / 2;
+    if n == 0 || buckets == 0 {
+        return vec![];
+    }
+    let mut out = vec![0f32; buckets];
+    for i in 0..n {
+        let v = (i16::from_le_bytes([pcm[2 * i], pcm[2 * i + 1]]) as f32).abs() / 32768.0;
+        let b = (i * buckets / n).min(buckets - 1);
+        if v > out[b] {
+            out[b] = v;
+        }
+    }
+    let max = out.iter().cloned().fold(0.0, f32::max);
+    if max > 0.0 {
+        for v in &mut out {
+            *v /= max;
+        }
+    }
+    out
 }
 
 /// Parse the audio device names out of `ffmpeg -list_devices true -f dshow -i dummy`.
@@ -189,6 +222,9 @@ mod tests {
         assert!(args(DESKTOP, None, "o.mp4").contains(&"desktop".to_string()));
         assert_eq!(sort_titles(vec!["Zed".into(), "Minecraft 1.21".into(), "X Client".into()])[0], "Minecraft 1.21");
         assert_eq!(chrono_stamp().len(), 17);
+        let pcm: Vec<u8> = [0i16, 16384, -32768, 100].iter().flat_map(|v| v.to_le_bytes()).collect();
+        assert_eq!(peaks_of(&pcm, 2), vec![0.5, 1.0]);
+        assert!(peaks_of(&[], 4).is_empty());
     }
 }
 
@@ -197,7 +233,7 @@ mod tests {
 use crate::mods::btn;
 use crate::settings::{card, chip, row_copy, section, toggle};
 use crate::shell::Shell;
-use gpui::{Context, IntoElement, div, prelude::*, px};
+use gpui::{Context, div, prelude::*, px};
 
 impl Shell {
     /// Look for windows and microphones once per visit (ffmpeg and PowerShell, off the UI thread).
@@ -340,4 +376,39 @@ pub fn card_view(shell: &mut Shell, cx: &mut Context<Shell>) -> gpui::Div {
                     })),
             ),
     )
+}
+
+// ---- in-game font (game_font) ----
+
+fn font_paths() -> xclient_core::game_font::FontPaths {
+    xclient_core::game_font::FontPaths { app_data: data::app_data().to_string_lossy().into_owned(), electron_dir: crate::game::electron_dir() }
+}
+
+impl Shell {
+    pub(crate) fn apply_font(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.status = match xclient_core::game_font::apply_font(&font_paths(), Some(&serde_json::json!(id))) {
+            Ok(v) => xclient_core::js::or_empty(v.get("message")).into(),
+            Err(e) => e.into(),
+        };
+        crate::applog::info(&self.status);
+        cx.notify();
+    }
+}
+
+/// The Settings card: pick the font Minecraft draws text in.
+pub fn font_card(cx: &mut Context<Shell>) -> gpui::Div {
+    let st = xclient_core::game_font::get_font_state(&font_paths());
+    let cur = st["id"].as_str().unwrap_or("").to_string();
+    let mut chips = div().flex().flex_wrap().gap(px(8.));
+    for f in st["fonts"].as_array().cloned().unwrap_or_default() {
+        let id = f["id"].as_str().unwrap_or("").to_string();
+        let title = f["title"].as_str().unwrap_or("").to_string();
+        let avail = f["available"] == serde_json::Value::Bool(true);
+        if !avail {
+            continue;
+        }
+        let id2 = id.clone();
+        chips = chips.child(chip(format!("font-{id}").into(), title, id == cur).on_click(cx.listener(move |this, _, _, cx| this.apply_font(&id2, cx))));
+    }
+    section("In-game font", "The font Minecraft uses for text. Press F3+T in game if it does not refresh.").child(card().child(row_copy("Font", "Fonts not installed on this PC are hidden.")).child(chips))
 }
