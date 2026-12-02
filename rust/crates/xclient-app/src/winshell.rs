@@ -144,3 +144,11 @@ pub fn set_startup(on: bool) -> Result<(), String> {
 pub fn set_shortcut(which: &str, on: bool) -> Result<(), String> {
     shortcuts::set_shortcut(&places(), &Links, which, on).map(|_| ())
 }
+
+/// Point existing X Client shortcuts (the Electron app's included) at this exe, once per start.
+pub fn refresh() {
+    if cfg!(test) || !crate::payload::is_packaged() {
+        return;
+    }
+    xclient_core::shortcuts::refresh_shortcuts(&places(), &Links);
+}

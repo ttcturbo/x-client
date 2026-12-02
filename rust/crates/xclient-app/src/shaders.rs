@@ -338,7 +338,46 @@ fn card(id: String) -> gpui::Stateful<gpui::Div> {
     div().id(SharedString::from(id)).w(px(210.)).flex_none().flex().flex_col().gap(px(8.)).p(px(10.)).rounded(px(10.)).bg(bg_panel()).border_1()
 }
 
+/// The pack's own picture (pack.png in the zip or folder), cached as a small PNG; None when it has none.
+fn pack_icon(dir: &str, name: &str) -> Option<std::path::PathBuf> {
+    let cache = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("xclient-rs").join("shader-icons");
+    let key: u64 = name.bytes().fold(1469598103934665603, |h, b| (h ^ b as u64).wrapping_mul(1099511628211));
+    let (png, none) = (cache.join(format!("{key:016x}.png")), cache.join(format!("{key:016x}.none")));
+    if png.is_file() {
+        return Some(png);
+    }
+    if none.is_file() || cfg!(test) {
+        return None;
+    }
+    std::fs::create_dir_all(&cache).ok()?;
+    let src = std::path::Path::new(dir).join(name);
+    let bytes = if src.is_dir() {
+        std::fs::read(src.join("pack.png")).ok()
+    } else {
+        use std::io::Read;
+        let mut z = zip::ZipArchive::new(std::fs::File::open(&src).ok()?).ok()?;
+        let mut f = z.by_name("pack.png").ok()?;
+        let mut v = vec![];
+        f.read_to_end(&mut v).ok().map(|_| v)
+    };
+    let img = bytes.and_then(|b| image::load_from_memory(&b).ok());
+    match img {
+        Some(i) => {
+            i.resize(180, 180, image::imageops::FilterType::Triangle).save_with_format(&png, image::ImageFormat::Png).ok()?;
+            Some(png)
+        }
+        None => {
+            let _ = std::fs::write(none, b"");
+            None
+        }
+    }
+}
+
 fn thumb(letter: &str, badge: Option<&'static str>) -> impl IntoElement {
+    thumb_with(letter, badge, None)
+}
+
+fn thumb_with(letter: &str, badge: Option<&'static str>, icon: Option<std::path::PathBuf>) -> impl IntoElement {
     div()
         .relative()
         .h(px(90.))
@@ -351,7 +390,11 @@ fn thumb(letter: &str, badge: Option<&'static str>) -> impl IntoElement {
         .text_size(px(28.))
         .font_weight(FontWeight::BOLD)
         .text_color(text_mute())
-        .child(letter.to_string())
+        .overflow_hidden()
+        .child(match icon {
+            Some(p) => gpui::img(p).size_full().object_fit(gpui::ObjectFit::Cover).into_any_element(),
+            None => div().child(letter.to_string()).into_any_element(),
+        })
         .children(badge.map(|b| div().absolute().top(px(6.)).right(px(6.)).px(px(6.)).py(px(1.)).rounded(px(4.)).bg(accent()).text_color(on_accent()).text_size(px(10.)).child(b)))
 }
 
@@ -452,7 +495,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .border_color(if active { accent() } else { line_subtle() })
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| this.select_shader(Some(pick.clone()), cx)))
-                .child(thumb(&letter, active.then_some("Active")))
+                .child(thumb_with(&letter, active.then_some("Active"), pack_icon(&st.dir, &pack.name)))
                 .child(
                     div()
                         .flex()

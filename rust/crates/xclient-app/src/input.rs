@@ -20,6 +20,8 @@ pub struct TextInput {
     all_selected: bool,
     placeholder: SharedString,
     focus: FocusHandle,
+    /// Enter adds a line (and a paste keeps its lines); the box is four rows tall.
+    multiline: bool,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -32,7 +34,33 @@ impl Focusable for TextInput {
 
 impl TextInput {
     pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
-        Self { text: String::new(), cursor: 0, all_selected: false, placeholder: placeholder.into(), focus: cx.focus_handle() }
+        Self { text: String::new(), cursor: 0, all_selected: false, placeholder: placeholder.into(), focus: cx.focus_handle(), multiline: false }
+    }
+
+    pub fn multiline(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
+        Self { multiline: true, ..Self::new(placeholder, cx) }
+    }
+
+    /// Caret moved up or down one line, keeping its column.
+    fn move_line(&mut self, down: bool) {
+        let before = &self.text[..self.cursor];
+        let col = before.rsplit('\n').next().map_or(0, |l| l.chars().count());
+        let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+        let target_start = if down {
+            match self.text[self.cursor..].find('\n') {
+                Some(i) => self.cursor + i + 1,
+                None => return,
+            }
+        } else {
+            if line_start == 0 {
+                return;
+            }
+            self.text[..line_start - 1].rfind('\n').map_or(0, |i| i + 1)
+        };
+        let line_end = self.text[target_start..].find('\n').map_or(self.text.len(), |i| target_start + i);
+        let line = &self.text[target_start..line_end];
+        self.cursor = target_start + line.char_indices().nth(col).map_or(line.len(), |(i, _)| i);
+        self.all_selected = false;
     }
 
     pub fn set_placeholder(&mut self, text: &str) {
@@ -65,7 +93,7 @@ impl TextInput {
 
     fn insert(&mut self, s: &str, cx: &mut Context<Self>) {
         // Single line: line breaks from a paste become spaces.
-        let s = s.replace(['\r', '\n'], " ");
+        let s = if self.multiline { s.replace("\r\n", "\n").replace('\r', "\n") } else { s.replace(['\r', '\n'], " ") };
         if self.all_selected {
             self.text.clear();
             self.cursor = 0;
@@ -148,7 +176,13 @@ impl TextInput {
                 self.cursor = self.text.len();
                 cx.notify();
             }
+            "enter" if self.multiline => self.insert("\n", cx),
+            "up" | "down" if self.multiline => {
+                self.move_line(k.key == "down");
+                cx.notify();
+            }
             "enter" => cx.emit(InputEvent::Submit),
+            "escape" if self.multiline => {}
             "escape" => self.set_text("", cx),
             _ => {
                 if let Some(c) = k.key_char.as_deref().filter(|c| !c.is_empty() && !c.chars().any(char::is_control)) {
@@ -167,7 +201,8 @@ impl Render for TextInput {
             .track_focus(&self.focus)
             .flex()
             .items_center()
-            .h(px(32.))
+            .when(self.multiline, |d| d.min_h(px(84.)).items_start().py(px(7.)))
+            .when(!self.multiline, |d| d.h(px(32.)))
             .px(px(10.))
             .rounded(px(6.))
             .bg(bg_void())
@@ -190,6 +225,20 @@ impl Render for TextInput {
                 field = field.child(div().w(px(1.)).h(px(16.)).bg(text()));
             }
             return field.child(div().text_color(text_mute()).child(self.placeholder.clone()));
+        }
+        if self.multiline && !self.all_selected {
+            let (before, after) = self.text.split_at(self.cursor);
+            let (head, tail) = (before.rsplit('\n').next().unwrap_or(""), after.split('\n').next().unwrap_or(""));
+            let (b_lines, a_lines): (Vec<&str>, Vec<&str>) = (before.split('\n').collect(), after.split('\n').collect());
+            let mut col = div().flex().flex_col().w_full();
+            for l in &b_lines[..b_lines.len() - 1] {
+                col = col.child(div().min_h(px(18.)).whitespace_nowrap().child(l.to_string()));
+            }
+            col = col.child(div().flex().min_h(px(18.)).child(div().whitespace_nowrap().child(head.to_string())).children(focused.then(|| div().w(px(1.)).h(px(16.)).bg(text()))).child(div().whitespace_nowrap().child(tail.to_string())));
+            for l in &a_lines[1..] {
+                col = col.child(div().min_h(px(18.)).whitespace_nowrap().child(l.to_string()));
+            }
+            return field.child(col);
         }
         let (before, after) = self.text.split_at(self.cursor);
         if self.all_selected {

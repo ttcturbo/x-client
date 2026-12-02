@@ -55,3 +55,4 @@ launcher/
 .claude/
 .cursor/
 .local/
+rust/crates/xclient-app/payload.zip

@@ -1,6 +1,6 @@
 //! The mod detail window (src/components/ModDetail.tsx): what Modrinth says about a project
 //! (description, body text, loaders, versions, licence, downloads) with Install / Installed.
-//! Screenshots are not drawn (GPUI has no HTTP image loader here); their count is shown.
+//! The first three screenshots are shown (downloaded to the image cache).
 
 use crate::browse::{CatalogMod, format_downloads};
 use crate::mods::btn;
@@ -71,6 +71,9 @@ pub fn modal(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<impl IntoElem
         let d = shell.detail.as_ref()?;
         (d.m.clone(), d.project.clone(), d.loading)
     };
+    let shot_urls: Vec<String> = project.as_ref().and_then(|p| p.get("gallery")).and_then(Value::as_array).map(|g| g.iter().take(3).map(|s| js::or_empty(s.get("url"))).collect()).unwrap_or_default();
+    shell.ensure_images(shot_urls.clone(), 480, cx);
+    let shot_files: Vec<std::path::PathBuf> = shot_urls.iter().filter_map(|u| shell.mods.icons.get(u).cloned().flatten()).collect();
     let installed = {
         let id = shell.data.profile().id.clone();
         shell.mods.items(&id).into_iter().any(|i| i.id == m.id)
@@ -148,6 +151,7 @@ pub fn modal(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<impl IntoElem
                     )
                     .when(loading, |x| x.child(div().text_size(px(12.)).text_color(text_mute()).child("Loading details\u{2026}")))
                     .when(shots > 0, |x| x.child(div().text_size(px(12.)).text_color(text_mute()).child(format!("{shots} screenshot{} on Modrinth", if shots == 1 { "" } else { "s" }))))
+                    .when(!shot_files.is_empty(), |x| x.child(div().flex().gap(px(8.)).children(shot_files.iter().map(|f| gpui::img(f.clone()).w(px(176.)).h(px(100.)).rounded(px(6.)).object_fit(gpui::ObjectFit::Cover)))))
                     .child(div().text_size(px(13.)).text_color(text_dim()).child(desc))
                     .when(!body.is_empty(), |x| x.child(div().text_size(px(12.)).text_color(text_mute()).max_h(px(260.)).overflow_hidden().child(body.clone())))
                     .child(tags)

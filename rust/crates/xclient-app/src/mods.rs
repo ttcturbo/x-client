@@ -445,10 +445,16 @@ pub(crate) fn update_bar(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoEle
 impl Shell {
     /// Fetch the icons of listed mods once (small PNG/JPEG copies in the icon cache).
     fn ensure_icons(&mut self, items: &[Item], cx: &mut Context<Self>) {
+        let urls: Vec<String> = items.iter().map(|i| i.icon_url.clone()).collect();
+        self.ensure_images(urls, 80, cx);
+    }
+
+    /// Fetch pictures once into the cache (at most `max` px a side); `mods.icons` holds the files.
+    pub(crate) fn ensure_images(&mut self, urls: Vec<String>, max: u32, cx: &mut Context<Self>) {
         if cfg!(test) {
             return;
         }
-        for url in items.iter().map(|i| i.icon_url.clone()).filter(|u| u.starts_with("http")) {
+        for url in urls.into_iter().filter(|u| u.starts_with("http")) {
             if self.mods.icons.contains_key(&url) {
                 continue;
             }
@@ -456,7 +462,7 @@ impl Shell {
             cx.spawn(async move |this, cx| {
                 let u2 = url.clone();
                 let task = http::runtime().spawn(async move {
-                    let dir = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("xclient-rs").join("mod-icons");
+                    let dir = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("xclient-rs").join(if max == 80 { "mod-icons".to_string() } else { format!("images-{max}") });
                     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                     let key: u64 = u2.bytes().fold(1469598103934665603, |h, b| (h ^ b as u64).wrapping_mul(1099511628211));
                     let dest = dir.join(format!("{key:016x}.png"));
@@ -467,7 +473,7 @@ impl Shell {
                     if code != 200 {
                         return Err(format!("icon {code}"));
                     }
-                    let small = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.resize(80, 80, image::imageops::FilterType::Triangle);
+                    let small = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.resize(max, max, image::imageops::FilterType::Triangle);
                     small.save_with_format(&dest, image::ImageFormat::Png).map_err(|e| e.to_string())?;
                     Ok(dest)
                 });

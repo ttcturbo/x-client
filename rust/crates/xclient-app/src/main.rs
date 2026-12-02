@@ -1,3 +1,4 @@
+#![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
 //! X Client, native shell (GPUI): the launcher window rebuilt on xclient-core, one screen at a
 //! time. Reads and writes the same files as the Electron app.
 //!
@@ -29,6 +30,7 @@ mod discord;
 mod incompat;
 mod moddetail;
 mod overlay;
+mod payload;
 mod paint;
 mod record;
 mod skin3d;
@@ -36,12 +38,23 @@ mod theme;
 mod winshell;
 mod totems;
 mod ui_prefs;
+mod updater;
 
 use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 
 fn main() {
+    // A GUI exe has no console of its own; use the one it was started from, so --smoke and friends can print.
+    #[cfg(all(not(debug_assertions), windows))]
+    unsafe {
+        windows_sys::Win32::System::Console::AttachConsole(u32::MAX);
+    }
     if std::env::args().any(|a| a == "--ms-login") {
         login::run_helper();
+        return;
+    }
+    if std::env::args().any(|a| a == "--payload-check") {
+        payload::install();
+        println!("packaged={} electron={} ffmpeg={:?}", payload::is_packaged(), game::electron_dir(), game::bundled_ffmpeg());
         return;
     }
     if std::env::args().any(|a| a == "--overlay-selftest") {
@@ -58,10 +71,17 @@ fn main() {
         discord::start();
         theme::set_accent_hex(xclient_core::appearance::load_appearance(&dir)["accentColor"].as_str().unwrap_or("#a855f7"));
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-        applog::info(&format!("X Client native {} starting: exe {exe}, appData {}", env!("CARGO_PKG_VERSION"), dir.display()));
+        applog::info(&format!("X Client native {} starting: exe {exe}, appData {}", env!("XCLIENT_VERSION"), dir.display()));
+        payload::install();
         applog::info(&format!("electron dir {}", game::electron_dir()));
+        winshell::refresh();
+        updater::start();
     }
     Application::new().run(move |cx: &mut App| {
+        cx.on_app_quit(|_| async {
+            updater::before_quit();
+        })
+        .detach();
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         cx.open_window(
             WindowOptions {

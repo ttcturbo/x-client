@@ -35,7 +35,8 @@ pub fn render() -> impl IntoElement {
             .flex_col()
             .gap(px(4.))
             .child(div().text_size(px(22.)).font_weight(FontWeight::BOLD).child("X Client"))
-            .child(div().text_size(px(13.)).text_color(text_dim()).child("Launcher, HUD, skins and totems. Everything lives in %APPDATA%\\.xclient.")),
+            .child(div().text_size(px(13.)).text_color(text_dim()).child("Launcher, HUD, skins and totems. Everything lives in %APPDATA%\\.xclient."))
+            .child(div().text_size(px(12.)).text_color(text_mute()).child(format!("Version {} {}", env!("XCLIENT_VERSION"), crate::updater::message()))),
     );
     for (title, body) in SECTIONS {
         page = page.child(

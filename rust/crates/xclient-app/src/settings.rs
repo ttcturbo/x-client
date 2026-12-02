@@ -18,7 +18,7 @@ pub const MEMORY_OPTIONS: [u32; 6] = [2, 4, 6, 8, 12, 16];
 /// (profile key, label, placeholder, help line) for each launch field, in `TEXT_FIELDS` order.
 const LAUNCH_FIELDS: [(&str, &str, &str, &str); 5] = [
     ("javaArgs", "Java arguments", "Enter Java arguments\u{2026}", "Arguments passed to Java when launching Minecraft."),
-    ("envVars", "Environment variables", "Enter environment variables\u{2026}", "KEY=VALUE pairs separated with semicolons (the React page's multi-line box isn't here yet)."),
+    ("envVars", "Environment variables", "Enter environment variables\u{2026}", "One KEY=VALUE per line (semicolons work too). Lines starting with # are ignored."),
     ("preLaunchHook", "Pre-launch hook", "Enter pre-launch command\u{2026}", "Runs before the instance starts."),
     ("wrapperCommand", "Wrapper command", "Enter wrapper command\u{2026}", "Command used to wrap the Minecraft launch process."),
     ("postExitHook", "Post-exit hook", "Enter post-exit command\u{2026}", "Runs after Minecraft closes."),
@@ -63,7 +63,7 @@ impl SettingsState {
         .detach();
         let mut fields = vec![];
         for (i, (_, _, placeholder, _)) in LAUNCH_FIELDS.iter().enumerate() {
-            let input = cx.new(|cx| TextInput::new(*placeholder, cx));
+            let input = cx.new(|cx| if i == 1 { TextInput::multiline(*placeholder, cx) } else { TextInput::new(*placeholder, cx) });
             cx.subscribe(&input, move |this: &mut Shell, _, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Changed) {
                     this.save_launch_field(i, cx);
@@ -869,6 +869,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     // Microsoft accounts
     let info = xclient_core::auth::get_account_info(&data::app_data().to_string_lossy());
     let accounts: Vec<Value> = info.get("accounts").and_then(Value::as_array).cloned().unwrap_or_default();
+    for a in &accounts {
+        shell.ensure_avatar(&js::or_empty(a.get("uuid")), &js::or_empty(a.get("name")), cx);
+    }
     let mut acct = card();
     if accounts.is_empty() {
         acct = acct.child(
@@ -894,7 +897,10 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .flex()
                     .items_center()
                     .gap(px(12.))
-                    .child(div().flex_none().size(px(40.)).rounded(px(6.)).bg(if active { accent_soft() } else { bg_elevated() }).flex().items_center().justify_center().font_weight(FontWeight::BOLD).child(name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()))
+                    .child(match shell.mods.icons.get(&format!("avatar:{uuid}")).cloned().flatten() {
+                        Some(p) => gpui::img(p).flex_none().size(px(40.)).rounded(px(6.)).into_any_element(),
+                        None => div().flex_none().size(px(40.)).rounded(px(6.)).bg(if active { accent_soft() } else { bg_elevated() }).flex().items_center().justify_center().font_weight(FontWeight::BOLD).child(name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()).into_any_element(),
+                    })
                     .child(div().flex_1().min_w_0().child(row_copy(format!("{name}{}", if active { " \u{b7} Active" } else { "" }), "Microsoft \u{b7} Java Edition")))
                     .child(actions),
             );
@@ -1251,4 +1257,50 @@ fn crosshair_preview(xh: &Value) -> gpui::Div {
         p = p.child(bar(th + 1.0, th + 1.0, 0.0, 0.0));
     }
     p
+}
+
+impl Shell {
+    /// The account's face (skin head and hat, enlarged without smoothing) from its Mojang skin, once.
+    pub(crate) fn ensure_avatar(&mut self, uuid: &str, name: &str, cx: &mut Context<Self>) {
+        let key = format!("avatar:{uuid}");
+        if cfg!(test) || uuid.is_empty() || self.mods.icons.contains_key(&key) {
+            return;
+        }
+        let dest = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("xclient-rs").join("avatars").join(format!("{uuid}.png"));
+        if dest.is_file() {
+            self.mods.icons.insert(key, Some(dest));
+            return;
+        }
+        self.mods.icons.insert(key.clone(), None);
+        let name = name.to_string();
+        cx.spawn(async move |this, cx| {
+            let task = xclient_core::http::runtime().spawn(async move {
+                let app = data::app_data().to_string_lossy().into_owned();
+                let v = xclient_core::skins::fetch_skin_by_username(&app, &crate::skins::paths(), &json!({ "name": name, "apply": false })).await?;
+                let url = js::or_empty(v.get("skinUrl"));
+                let (code, bytes) = xclient_core::http::get_bytes_following(&url, &[("User-Agent".into(), "X-Client (native launcher)".into())]).await?;
+                if code != 200 {
+                    return Err(format!("skin {code}"));
+                }
+                let skin = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.to_rgba8();
+                if skin.width() < 64 || skin.height() < 16 {
+                    return Err("odd skin".to_string());
+                }
+                let mut face = image::imageops::crop_imm(&skin, 8, 8, 8, 8).to_image();
+                let hat = image::imageops::crop_imm(&skin, 40, 8, 8, 8).to_image();
+                image::imageops::overlay(&mut face, &hat, 0, 0);
+                let big = image::imageops::resize(&face, 64, 64, image::imageops::FilterType::Nearest);
+                std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
+                big.save_with_format(&dest, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                Ok::<_, String>(dest)
+            });
+            if let Ok(Ok(p)) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.mods.icons.insert(key, Some(p));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
 }

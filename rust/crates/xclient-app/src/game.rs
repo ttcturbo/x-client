@@ -47,6 +47,9 @@ pub fn electron_dir() -> String {
 
 /// ffmpeg-static's ffmpeg.exe in a dev checkout, when there.
 pub(crate) fn bundled_ffmpeg() -> Option<String> {
+    if let Some(p) = std::env::var_os("XCLIENT_FFMPEG").map(PathBuf::from).filter(|p| p.is_file()) {
+        return Some(js::resolve(&p.to_string_lossy()));
+    }
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\..\..\node_modules\ffmpeg-static\ffmpeg.exe");
     p.is_file().then(|| js::resolve(&p.to_string_lossy()))
 }
