@@ -7,7 +7,7 @@ use crate::data::{self, Snapshot};
 use crate::library::{self, Item, Removal};
 use crate::shell::Shell;
 use crate::theme::*;
-use gpui::{Context, FontWeight, IntoElement, PathPromptOptions, SharedString, div, prelude::*, px};
+use gpui::{Context, FontWeight, IntoElement, ObjectFit, PathPromptOptions, SharedString, div, img, prelude::*, px};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use xclient_core::{game_log, http, js, launcher_store, library_sync, mod_migrate};
@@ -28,6 +28,8 @@ pub struct ModsState {
     /// What the last check was for: re-check only when files or the version change.
     check_key: String,
     pub updating: HashSet<String>,
+    /// Downloaded icons by URL: None while fetching or when it could not be used.
+    pub icons: HashMap<String, Option<std::path::PathBuf>>,
     /// The profile's items, read again only when launcher-state.json changes.
     cache: Option<(Option<std::time::SystemTime>, String, Vec<Item>)>,
 }
@@ -423,6 +425,47 @@ pub(crate) fn update_bar(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoEle
         )
 }
 
+impl Shell {
+    /// Fetch the icons of listed mods once (small PNG/JPEG copies in the icon cache).
+    fn ensure_icons(&mut self, items: &[Item], cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        for url in items.iter().map(|i| i.icon_url.clone()).filter(|u| u.starts_with("http")) {
+            if self.mods.icons.contains_key(&url) {
+                continue;
+            }
+            self.mods.icons.insert(url.clone(), None);
+            cx.spawn(async move |this, cx| {
+                let u2 = url.clone();
+                let task = http::runtime().spawn(async move {
+                    let dir = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("xclient-rs").join("mod-icons");
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    let key: u64 = u2.bytes().fold(1469598103934665603, |h, b| (h ^ b as u64).wrapping_mul(1099511628211));
+                    let dest = dir.join(format!("{key:016x}.png"));
+                    if dest.exists() {
+                        return Ok::<_, String>(dest);
+                    }
+                    let (code, bytes) = http::get_bytes_following(&u2, &[("User-Agent".into(), "X-Client (native launcher)".into())]).await?;
+                    if code != 200 {
+                        return Err(format!("icon {code}"));
+                    }
+                    let small = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.resize(80, 80, image::imageops::FilterType::Triangle);
+                    small.save_with_format(&dest, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+                    Ok(dest)
+                });
+                if let Ok(Ok(p)) = task.await {
+                    let _ = this.update(cx, |this, cx| {
+                        this.mods.icons.insert(url, Some(p));
+                        cx.notify();
+                    });
+                }
+            })
+            .detach();
+        }
+    }
+}
+
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let all = shell.mods.items(&shell.data.profile().id.clone());
     shell.ensure_update_check(&all, cx);
@@ -430,6 +473,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     page = page.child(drop_zone("import-mods", "mod", "Import client mods", "Add .jar files from anywhere: Fabric, Forge, or NeoForge client mods.".into(), cx));
     page = page.child(update_bar(shell, cx));
 
+    shell.ensure_icons(&all, cx);
     let query = shell.search.read(cx).text().to_string();
     let all_mods: Vec<Item> = all.into_iter().filter(|i| i.kind == "mod").collect();
     let mods: Vec<Item> = all_mods.iter().filter(|i| library::matches(i, &query, true)).cloned().collect();
@@ -511,7 +555,11 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                         .text_size(px(16.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(text_dim())
-                        .child(initial),
+                        .overflow_hidden()
+                        .child(match shell.mods.icons.get(&item.icon_url).cloned().flatten() {
+                            Some(p) => img(p).size(px(40.)).object_fit(ObjectFit::Cover).into_any_element(),
+                            None => div().child(initial).into_any_element(),
+                        }),
                 )
                 .child(
                     div()

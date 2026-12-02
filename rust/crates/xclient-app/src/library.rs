@@ -19,6 +19,7 @@ pub struct Item {
     pub file_name: String,
     pub file_path: String,
     pub enabled: bool,
+    pub icon_url: String,
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -71,6 +72,7 @@ pub fn active_items(state: &Value) -> Vec<Item> {
             file_name: s(i, "fileName"),
             file_path: s(i, "filePath"),
             enabled: enabled.contains(&s(i, "id")),
+            icon_url: s(i, "iconUrl"),
         })
         .collect()
 }
