@@ -31,3 +31,19 @@ pub fn set_bool(key: &str, value: bool) {
         crate::applog::warn(&format!("could not save {}: {e}", path.display()));
     }
 }
+
+pub fn get_str(key: &str) -> String {
+    load().get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+pub fn set_str(key: &str, value: &str) {
+    let mut m = load();
+    m.insert(key.into(), Value::String(value.into()));
+    let path = file();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = std::fs::write(&path, Value::Object(m).to_string()) {
+        crate::applog::warn(&format!("could not save {}: {e}", path.display()));
+    }
+}

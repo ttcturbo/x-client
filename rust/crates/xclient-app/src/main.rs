@@ -22,6 +22,7 @@ mod play;
 mod screenshots;
 mod settings;
 mod share;
+mod skins;
 mod shaders;
 mod shell;
 mod theme;

@@ -70,6 +70,7 @@ pub struct Shell {
     pub browse: crate::browse::BrowseState,
     pub shots: crate::screenshots::ShotsState,
     pub settings: crate::settings::SettingsState,
+    pub skins: crate::skins::SkinsState,
     /// The top bar's search box (Browse Mods, My Mods, Resource Packs).
     pub search: gpui::Entity<crate::input::TextInput>,
 }
@@ -107,6 +108,7 @@ impl Shell {
             browse: Default::default(),
             shots: crate::screenshots::ShotsState::new(cx),
             settings: crate::settings::SettingsState::new(cx),
+            skins: Default::default(),
             search,
         };
         me.load_servers(cx);
@@ -470,6 +472,7 @@ impl Shell {
             Page::Screenshots => crate::screenshots::render(self, cx).into_any_element(),
             Page::About => crate::about::render().into_any_element(),
             Page::Settings => crate::settings::render(self, cx).into_any_element(),
+            Page::Skins => crate::skins::render(self, cx).into_any_element(),
             Page::Packs => crate::packs::render(self, crate::packs::Kind::ModPack, cx).into_any_element(),
             Page::Resources => crate::packs::render(self, crate::packs::Kind::ResourcePack, cx).into_any_element(),
             other => div()
@@ -863,6 +866,32 @@ mod tests {
             assert!(s.status.starts_with("Imported \u{201c}Gamma (2)\u{201d}"), "{}", s.status);
             assert_eq!(s.settings.import.read(cx).text(), "");
         });
+
+        // Skins: add a skin PNG, see it with a preview, star it, remove it (asks twice).
+        let skin_png = dir.join("steve.png");
+        image::RgbaImage::from_pixel(64, 64, image::Rgba([200, 150, 100, 255])).save(&skin_png).unwrap();
+        shell.update(cx, |s, cx| s.navigate(Page::Skins, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("skins-page").is_some(), "Skins drawn");
+        shell.update(cx, |s, cx| s.add_cosmetic_files("skin", vec![skin_png.clone()], cx));
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.skins.skins.len(), 1);
+            assert_eq!(s.skins.previews.len(), s.skins.skins.len() + s.skins.capes.len(), "every card has a preview");
+        });
+        assert!(cx.debug_bounds("skin-card-0").is_some());
+        let b = cx.debug_bounds("skin-star-0").expect("star drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert!(s.skins.skins[0].favorite));
+        let b = cx.debug_bounds("skin-remove-0").expect("remove drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.skins.skins.len(), 1, "first click only asks"));
+        let b = cx.debug_bounds("skin-remove-0").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert!(s.skins.skins.is_empty(), "second click removes"));
 
         // Logs: lines arrive, the filters narrow them and are remembered, Copy fills the clipboard.
         let nav = cx.debug_bounds("nav-Logs").expect("nav drawn");
