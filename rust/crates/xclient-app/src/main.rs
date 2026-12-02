@@ -26,6 +26,7 @@ mod skins;
 mod shaders;
 mod shell;
 mod theme;
+mod totems;
 mod ui_prefs;
 
 use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};

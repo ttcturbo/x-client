@@ -71,6 +71,7 @@ pub struct Shell {
     pub shots: crate::screenshots::ShotsState,
     pub settings: crate::settings::SettingsState,
     pub skins: crate::skins::SkinsState,
+    pub totems: crate::totems::TotemsState,
     /// The top bar's search box (Browse Mods, My Mods, Resource Packs).
     pub search: gpui::Entity<crate::input::TextInput>,
 }
@@ -109,6 +110,7 @@ impl Shell {
             shots: crate::screenshots::ShotsState::new(cx),
             settings: crate::settings::SettingsState::new(cx),
             skins: Default::default(),
+            totems: crate::totems::TotemsState::new(cx),
             search,
         };
         me.load_servers(cx);
@@ -473,18 +475,9 @@ impl Shell {
             Page::About => crate::about::render().into_any_element(),
             Page::Settings => crate::settings::render(self, cx).into_any_element(),
             Page::Skins => crate::skins::render(self, cx).into_any_element(),
+            Page::Totems => crate::totems::render(self, cx).into_any_element(),
             Page::Packs => crate::packs::render(self, crate::packs::Kind::ModPack, cx).into_any_element(),
             Page::Resources => crate::packs::render(self, crate::packs::Kind::ResourcePack, cx).into_any_element(),
-            other => div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(8.))
-                .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(other.label()))
-                .child(div().text_size(px(13.)).text_color(text_mute()).child("This page isn't built in the native app yet."))
-                .into_any_element(),
         }
     }
 }
@@ -892,6 +885,31 @@ mod tests {
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert!(s.skins.skins.is_empty(), "second click removes"));
+
+        // Totem/discs: the X Client totem turns the pack on, reset undoes it; discs list and reset.
+        shell.update(cx, |s, cx| s.navigate(Page::Totems, cx));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("totems-page").is_some(), "Totems drawn");
+        let b = cx.debug_bounds("totem-x").expect("X totem button");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert!(s.status.starts_with("X Client totem on"), "{}", s.status);
+            assert_eq!(s.totems.totem.as_ref().unwrap()["xTotem"], true);
+        });
+        let b = cx.debug_bounds("totem-reset").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert!(s.status.starts_with("Totem skin reset to vanilla"), "{}", s.status);
+            assert_eq!(s.totems.totem.as_ref().unwrap()["xTotem"], false);
+        });
+        shell.read_with(cx, |s, _| assert_eq!(s.totems.discs.as_ref().unwrap()["discs"].as_array().unwrap().len(), 22));
+        assert!(cx.debug_bounds("disc-row-3").is_some(), "disc rows drawn");
+        let b = cx.debug_bounds("discs-reset-all").expect("reset all");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert!(s.status.starts_with("All discs restored to vanilla"), "{}", s.status));
 
         // Logs: lines arrive, the filters narrow them and are remembered, Copy fills the clipboard.
         let nav = cx.debug_bounds("nav-Logs").expect("nav drawn");

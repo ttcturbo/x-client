@@ -46,7 +46,7 @@ pub fn electron_dir() -> String {
 }
 
 /// ffmpeg-static's ffmpeg.exe in a dev checkout, when there.
-fn bundled_ffmpeg() -> Option<String> {
+pub(crate) fn bundled_ffmpeg() -> Option<String> {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\..\..\node_modules\ffmpeg-static\ffmpeg.exe");
     p.is_file().then(|| js::resolve(&p.to_string_lossy()))
 }
