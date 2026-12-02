@@ -54,6 +54,10 @@ impl Shell {
                     if running != self.game_running {
                         applog::info(if running { "game state: running" } else { "game state: stopped" });
                     }
+                    if running != self.game_running {
+                        let p = self.data.profile();
+                        crate::discord::in_game(running, &p.name, &p.mc_version, &p.loader);
+                    }
                     self.game_running = running;
                     if !running && js::truthy(s.get("crashed")) {
                         applog::warn(&format!("game crashed (exit {})", js::or_empty(s.get("exitCode"))));

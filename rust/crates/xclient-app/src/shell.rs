@@ -799,6 +799,23 @@ mod tests {
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert_eq!(xclient_core::appearance::load_appearance(&dir)["militaryTime"], false);
+        // Discord activity: saved in discord.json (no Discord under test); Local only blocks it.
+        let b = cx.debug_bounds("settings-discord").expect("discord toggle drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        let dc = |dir: &std::path::Path| std::fs::read_to_string(dir.join(".xclient").join("discord.json")).unwrap_or_default();
+        assert!(!dc(&dir).contains("true"), "Local only blocks Discord: {}", dc(&dir));
+        let b = cx.debug_bounds("settings-local-only").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        let b = cx.debug_bounds("settings-discord").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert!(dc(&dir).contains("true"), "discord on: {}", dc(&dir));
+        let b = cx.debug_bounds("settings-discord").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert!(dc(&dir).contains("false"), "discord off");
         // Crosshair: style, size stepper and the enable switch write mod-menu.json.
         let xh = |dir: &std::path::Path| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(dir.join(".xclient").join("mod-menu.json")).unwrap()).unwrap() };
         let b = cx.debug_bounds("xh-style-circle").expect("crosshair style chip drawn");

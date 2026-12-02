@@ -188,6 +188,7 @@ impl Shell {
             Ok(next) => {
                 let locked = next["localOnly"] != Value::Bool(false);
                 if locked {
+                    crate::discord::set_enabled(false);
                     let _ = xclient_core::cape_provider::write_cape_provider_config(&game_dir());
                     "Local only is on, so Discord stays off. Share codes and your cape still work for other X Client players.".into()
                 } else {
@@ -203,6 +204,19 @@ impl Shell {
         xclient_core::appearance::save_appearance(&data::app_data(), Some(&json!({ "accentColor": hex, "accentMode": "solid" })));
         crate::theme::set_accent_hex(hex);
         self.status = "Accent colour saved".into();
+        cx.notify();
+    }
+
+    /// Show "Playing X Client" on Discord (not while Local only is on).
+    fn set_discord(&mut self, on: bool, cx: &mut Context<Self>) {
+        let st = crate::discord::set_enabled(on);
+        self.status = match (st["enabled"] == Value::Bool(true), st["connected"] == Value::Bool(true)) {
+            (true, true) => "Discord activity connected. Your Discord profile shows Playing X Client".into(),
+            (true, false) => "Discord activity enabled. Waiting for the Discord app…".into(),
+            (false, _) if st["localOnly"] == Value::Bool(true) => "Discord stays off while Local only is on".into(),
+            (false, _) => "Discord activity turned off".into(),
+        };
+        crate::applog::info(&self.status);
         cx.notify();
     }
 
@@ -933,6 +947,31 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             .child(stat("Content on profile", owned_count.to_string())),
     );
 
+    // Discord activity
+    let dc = crate::discord::status();
+    let dc_on = dc["enabled"] == Value::Bool(true);
+    let dc_locked = dc["localOnly"] == Value::Bool(true);
+    let dc_sub = if dc_locked {
+        "Off while Local only is on, so your profile is not advertised."
+    } else if dc["connected"] == Value::Bool(true) {
+        "Connected. Your Discord profile shows Playing X Client."
+    } else if dc_on {
+        "Waiting for the Discord desktop app."
+    } else {
+        "Off."
+    };
+    let discord = section("Discord activity", "Show Playing X Client on Discord while the launcher or game is open.").child(
+        card().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(div().min_w_0().child(row_copy("Show on Discord", dc_sub)))
+                .child(btn("settings-discord".into(), if dc_on { "On" } else { "Off" }, dc_on, false).on_click(cx.listener(move |this, _, _, cx| if !dc_locked { this.set_discord(!dc_on, cx) }))),
+        ),
+    );
+
     // Startup and shortcuts
     if shell.settings.sys.is_none() {
         shell.refresh_sys(cx);
@@ -1029,6 +1068,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(privacy)
         .child(appearance)
         .child(crosshair)
+        .child(discord)
         .child(startup)
         .child(shortcuts)
         .child(accounts_section)
