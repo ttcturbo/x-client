@@ -430,3 +430,11 @@ pub fn play_clip(file: &str, start: f64, secs: f64) -> Result<(), String> {
     p.status().map_err(|e| e.to_string())?;
     Ok(())
 }
+
+/// The core's `broadcast`: what a start / stop / toggle command should do (queue it for the window).
+pub fn command_broadcast() -> recording::Broadcast {
+    std::sync::Arc::new(|v: serde_json::Value| {
+        let action = v.get("action").and_then(serde_json::Value::as_str).unwrap_or("toggle").to_string();
+        COMMANDS.lock().unwrap().push(action);
+    })
+}

@@ -57,6 +57,12 @@ impl Shell {
                     if running != self.game_running {
                         let p = self.data.profile();
                         crate::discord::in_game(running, &p.name, &p.mc_version, &p.loader);
+                        if running {
+                            let launch = serde_json::json!({ "mcVersion": p.mc_version, "loader": p.loader });
+                            crate::overlay::host::on_game_started(gs::get_game_pid(), &launch);
+                        } else {
+                            crate::overlay::host::on_game_closed();
+                        }
                     }
                     self.game_running = running;
                     if let Some(inc) = s.get("incompatible").filter(|v| v.is_object()) {

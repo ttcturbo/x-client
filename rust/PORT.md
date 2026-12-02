@@ -314,3 +314,6 @@ views rebuilt as GPUI views, one screen at a time.
 Electron's renderer to Node; GPUI views call the core directly. stallWatch: a watchdog for the
 Electron main thread (wraps IPC handlers, measures event-loop lag); the GPUI app needs its own
 UI-thread watchdog rather than a port.
+
+## Overlay helper (mod menu host)
+`xclient-app --overlay-host` (overlay/helper.rs) owns transparent always-on-top WebView2 windows and global key/mouse hooks, speaking JSON lines on stdin/stdout. overlay/host.rs spawns it lazily when the game starts and implements the core `MenuHost`, so `ModMenu` runs unchanged. Not yet verified against a live game (kept off the user's running game); the Video HUD (offscreen frames) is still unported.

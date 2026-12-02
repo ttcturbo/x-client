@@ -28,6 +28,7 @@ mod shell;
 mod discord;
 mod incompat;
 mod moddetail;
+mod overlay;
 mod paint;
 mod record;
 mod skin3d;
@@ -41,6 +42,10 @@ use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOption
 fn main() {
     if std::env::args().any(|a| a == "--ms-login") {
         login::run_helper();
+        return;
+    }
+    if std::env::args().any(|a| a == "--overlay-host") {
+        overlay::helper::run();
         return;
     }
     let smoke = std::env::args().any(|a| a == "--smoke");
