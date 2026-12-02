@@ -976,6 +976,13 @@ mod tests {
         });
         shell.read_with(cx, |s, _| assert_eq!(s.totems.discs.as_ref().unwrap()["discs"].as_array().unwrap().len(), 22));
         assert!(cx.debug_bounds("disc-row-3").is_some(), "disc rows drawn");
+        let b = cx.debug_bounds("disc-row-3").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        let b = cx.debug_bounds("disc-vol-inc-3").expect("volume buttons on the selected disc");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.totems.discs.as_ref().unwrap()["discs"][3]["volume"].as_f64(), Some(110.0)));
         let b = cx.debug_bounds("discs-reset-all").expect("reset all");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();

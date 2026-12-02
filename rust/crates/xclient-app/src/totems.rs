@@ -224,6 +224,11 @@ impl Shell {
         self.totem_task(move || discs::set_playback(&disc_paths(), &json!({ "discId": disc, "playback": mode })), cx);
     }
 
+    /// A disc's volume, 0 to 200 percent.
+    fn disc_volume(&mut self, disc: String, volume: f64, cx: &mut Context<Self>) {
+        self.totem_task(move || discs::set_volume(&disc_paths(), &json!({ "discId": disc, "volume": volume })), cx);
+    }
+
     fn disc_reset(&mut self, disc: String, cx: &mut Context<Self>) {
         self.totem_task(move || discs::clear_disc(&disc_paths(), &json!({ "discId": disc })), cx);
     }
@@ -376,6 +381,15 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     let disc = a.clone();
                     this.pick_one("Use as song", move |s, f, cx| s.disc_file(disc, f, cx), cx);
                 })));
+                if selected {
+                    let vol = js::to_number(disc.get("volume")).max(0.0);
+                    let vol = if vol.is_finite() { vol } else { 100.0 };
+                    let (v1, v2) = (id.clone(), id.clone());
+                    actions = actions
+                        .child(div().text_size(px(12.)).text_color(text_dim()).child(format!("Volume {vol:.0}%")))
+                        .child(btn(format!("disc-vol-dec-{i}").into(), "−", false, false).on_click(cx.listener(move |this, _, _, cx| this.disc_volume(v1.clone(), (vol - 10.0).max(0.0), cx))))
+                        .child(btn(format!("disc-vol-inc-{i}").into(), "+", false, false).on_click(cx.listener(move |this, _, _, cx| this.disc_volume(v2.clone(), (vol + 10.0).min(200.0), cx))));
+                }
                 if is_custom {
                     actions = actions
                         .child(btn(format!("disc-mode-{i}").into(), if ears { "Ears" } else { "Jukebox" }, false, false).on_click(cx.listener(move |this, _, _, cx| this.disc_playback(b2.clone(), if ears { "jukebox" } else { "ears" }, cx))))
