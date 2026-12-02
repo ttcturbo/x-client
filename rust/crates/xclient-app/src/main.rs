@@ -26,6 +26,7 @@ mod skins;
 mod shaders;
 mod shell;
 mod theme;
+mod winshell;
 mod totems;
 mod ui_prefs;
 

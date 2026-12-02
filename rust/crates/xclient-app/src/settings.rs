@@ -38,6 +38,9 @@ pub struct SettingsState {
     /// What Java the profile's Minecraft version needs (get_java_requirement), and for which version.
     pub java: Option<Value>,
     java_for: String,
+    /// Start-with-Windows and shortcut states; None until the first check finishes.
+    pub(crate) sys: Option<crate::winshell::SysState>,
+    sys_busy: bool,
     pub java_busy: bool,
     pub java_progress: (f64, String),
     /// A download waiting for "Download" / "Cancel": (major, label).
@@ -65,7 +68,7 @@ impl SettingsState {
             fields.push(input);
         }
         let import = cx.new(|cx| TextInput::new("Paste a short code (e.g. XSH3USDLZ02)", cx));
-        Self { rename, fields, synced: String::new(), generation: 0, import, share_code: None, share_busy: false, java: None, java_for: String::new(), java_busy: false, java_progress: (0.0, String::new()), java_confirm: None }
+        Self { rename, fields, synced: String::new(), generation: 0, import, share_code: None, share_busy: false, java: None, java_for: String::new(), sys: None, sys_busy: false, java_busy: false, java_progress: (0.0, String::new()), java_confirm: None }
     }
 }
 
@@ -369,6 +372,45 @@ impl Shell {
     }
 
     /// Look up the Java this profile needs (off the UI thread: the system search runs java).
+    /// Check Start with Windows and the shortcuts off the UI thread.
+    fn refresh_sys(&mut self, cx: &mut Context<Self>) {
+        if self.settings.sys_busy {
+            return;
+        }
+        if cfg!(test) {
+            self.settings.sys = Some(crate::winshell::load());
+            return;
+        }
+        self.settings.sys_busy = true;
+        cx.spawn(async move |this, cx| {
+            let st = cx.background_executor().spawn(async { crate::winshell::load() }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.settings.sys = Some(st);
+                this.settings.sys_busy = false;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Turn Start with Windows (which = "startup") or a shortcut ("desktop" / "startMenu") on or off.
+    fn set_sys(&mut self, which: &'static str, on: bool, cx: &mut Context<Self>) {
+        let r = if which == "startup" { crate::winshell::set_startup(on) } else { crate::winshell::set_shortcut(which, on) };
+        let what = match which {
+            "startup" => "Start with Windows",
+            "desktop" => "Desktop shortcut",
+            _ => "Start menu shortcut",
+        };
+        self.status = match r {
+            Ok(()) => format!("{what} {}", if on { "on" } else { "off" }).into(),
+            Err(e) => format!("{what}: {e}").into(),
+        };
+        crate::applog::info(&self.status);
+        self.settings.sys = None;
+        self.refresh_sys(cx);
+        cx.notify();
+    }
+
     pub(crate) fn refresh_java(&mut self, cx: &mut Context<Self>) {
         let mc = self.data.profile().mc_version.clone();
         self.settings.java_for = mc.clone();
@@ -891,6 +933,33 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             .child(stat("Content on profile", owned_count.to_string())),
     );
 
+    // Startup and shortcuts
+    if shell.settings.sys.is_none() {
+        shell.refresh_sys(cx);
+    }
+    let sys = shell.settings.sys;
+    let sys_row = |id: &'static str, which: &'static str, title: &'static str, sub: &'static str, on: Option<bool>, cx: &mut Context<Shell>| {
+        let known = on.is_some();
+        let on = on.unwrap_or(false);
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(12.))
+            .child(div().min_w_0().child(row_copy(title, if known { sub } else { "Checking…" })))
+            .child(btn(id.into(), if on { "On" } else { "Off" }, on, false).on_click(cx.listener(move |this, _, _, cx| {
+                if known {
+                    this.set_sys(which, !on, cx)
+                }
+            })))
+    };
+    let startup = section("Startup", "Open X Client when you sign in to Windows.").child(card().child(sys_row("settings-startup", "startup", "Start with Windows", "X Client opens automatically after you sign in.", sys.map(|s| s.startup), cx)));
+    let shortcuts = section("Shortcuts", "Shortcuts open this exe, so they keep working after an update replaces it.").child(
+        card()
+            .child(sys_row("settings-desktop-shortcut", "desktop", "Desktop shortcut", "Put X Client on your desktop.", sys.map(|s| s.desktop), cx))
+            .child(sys_row("settings-startmenu-shortcut", "startMenu", "Start menu shortcut", "Find X Client when you search Start.", sys.map(|s| s.start_menu), cx)),
+    );
+
     // Crosshair
     let (xh_on, xh) = crosshair_load();
     let xh_style = xh["style"].as_str().unwrap_or("cross").to_string();
@@ -960,6 +1029,8 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(privacy)
         .child(appearance)
         .child(crosshair)
+        .child(startup)
+        .child(shortcuts)
         .child(accounts_section)
         .child(profiles)
         .child(share)

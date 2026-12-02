@@ -816,6 +816,19 @@ mod tests {
         assert_eq!(xclient_core::appearance::load_appearance(&dir)["accentColor"], "#3b82f6");
         assert_eq!(crate::theme::accent(), gpui::rgb(0x3b82f6));
         crate::theme::set_accent_hex("#a855f7");
+        // Start with Windows and shortcuts (fake store under test).
+        for (id, check) in [("settings-startup", 0), ("settings-desktop-shortcut", 1), ("settings-startmenu-shortcut", 2)] {
+            let get = |s: &Shell| { let st = s.settings.sys.expect("checked"); [st.startup, st.desktop, st.start_menu][check] };
+            assert!(!shell.read_with(cx, |s, _| get(s)), "{id} starts off");
+            let b = cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} drawn"));
+            cx.simulate_click(b.center(), Modifiers::none());
+            cx.run_until_parked();
+            assert!(shell.read_with(cx, |s, _| get(s)), "{id} on");
+            let b = cx.debug_bounds(id).unwrap();
+            cx.simulate_click(b.center(), Modifiers::none());
+            cx.run_until_parked();
+            assert!(!shell.read_with(cx, |s, _| get(s)), "{id} off again");
+        }
         let b = cx.debug_bounds("xh-enable").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
