@@ -14,6 +14,7 @@ mod login;
 mod library;
 mod logs;
 mod mods;
+mod packs;
 mod play;
 mod shell;
 mod theme;

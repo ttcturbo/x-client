@@ -431,6 +431,8 @@ impl Shell {
             Page::Play => play::render(self, cx).into_any_element(),
             Page::Logs => crate::logs::render(self, cx).into_any_element(),
             Page::Library => crate::mods::render(self, cx).into_any_element(),
+            Page::Packs => crate::packs::render(self, crate::packs::Kind::ModPack, cx).into_any_element(),
+            Page::Resources => crate::packs::render(self, crate::packs::Kind::ResourcePack, cx).into_any_element(),
             other => div()
                 .size_full()
                 .flex()
@@ -558,6 +560,27 @@ mod tests {
             let id = s.data.profile().id.clone();
             assert!(s.mods.items(&id).iter().all(|i| i.kind != "mod"), "no mods left");
         });
+
+        // Resource Packs: an imported .zip joins the library and is copied into the game folder.
+        let zip = dir.join("Faithful.zip");
+        std::fs::write(&zip, b"PK").unwrap();
+        shell.update(cx, |s, cx| {
+            s.navigate(Page::Resources, cx);
+            s.add_files("resourcepack", vec![zip.clone(), dir.join("notes.txt")], cx);
+        });
+        cx.run_until_parked();
+        let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
+        let lib = saved["library"].as_array().unwrap();
+        assert!(lib.iter().any(|i| i["fileName"] == "Faithful.zip" && i["kind"] == "resourcepack" && i["source"] == "local"));
+        assert!(saved["profiles"][0]["enabledIds"].as_array().unwrap().iter().any(|v| v.as_str().unwrap().starts_with("local-resourcepack-Faithful.zip")));
+        assert!(dir.join(".xclient").join("resourcepacks").join("Faithful.zip").exists(), "copied into the game");
+        shell.read_with(cx, |s, _| assert!(s.status.contains("Faithful.zip"), "{}", s.status));
+        shell.update(cx, |s, cx| {
+            s.add_files("modpack", vec![dir.join("notes.txt")], cx);
+        });
+        shell.read_with(cx, |s, _| assert_eq!(s.status.as_ref(), "Pick .mrpack or .zip files to import"));
+        shell.update(cx, |s, cx| s.navigate(Page::Packs, cx));
+        cx.run_until_parked();
 
         // Logs: lines arrive, the filters narrow them and are remembered, Copy fills the clipboard.
         let nav = cx.debug_bounds("nav-Logs").expect("nav drawn");

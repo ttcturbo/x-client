@@ -14,6 +14,7 @@ pub struct Item {
     pub loader: String,
     pub version: String,
     pub description: String,
+    pub added_at: f64,
     pub file_name: String,
     pub file_path: String,
     pub enabled: bool,
@@ -64,6 +65,7 @@ pub fn active_items(state: &Value) -> Vec<Item> {
             source: s(i, "source"),
             loader: s(i, "loader"),
             version: s(i, "version"),
+            added_at: xclient_core::js::to_number(i.get("addedAt")),
             description: s(i, "description"),
             file_name: s(i, "fileName"),
             file_path: s(i, "filePath"),
@@ -224,6 +226,42 @@ pub fn add_local_file(state: &mut Value, path: &str, size: u64, kind: &str, now_
     id
 }
 
+/// After a mod pack installs: its row points at the saved archive and takes the pack's
+/// Minecraft version / loader / message, and the active profile switches to the pack's version
+/// and loader (updateActiveProfile; vanilla can't stay with mods enabled).
+pub fn apply_modpack_result(state: &mut Value, id: &str, orig_name: &str, file_path: &str, file_name: &str, minecraft: &str, loader: &str, message: &str) {
+    if let Some(lib) = state.get_mut("library").and_then(Value::as_array_mut) {
+        for i in lib.iter_mut() {
+            let hit = s(i, "id") == id || (s(i, "kind") == "modpack" && s(i, "fileName") == orig_name);
+            let Some(o) = i.as_object_mut().filter(|_| hit) else { continue };
+            o.insert("filePath".into(), json!(file_path));
+            if !file_name.is_empty() {
+                o.insert("fileName".into(), json!(file_name));
+            }
+            if !minecraft.is_empty() {
+                o.insert("version".into(), json!(minecraft));
+            }
+            if !loader.is_empty() {
+                o.insert("loader".into(), json!(loader));
+            }
+            if !message.is_empty() {
+                o.insert("description".into(), json!(message));
+            }
+        }
+    }
+    if minecraft.is_empty() && loader.is_empty() {
+        return;
+    }
+    if let Some(p) = active_profile_mut(state) {
+        if !minecraft.is_empty() {
+            p.insert("mcVersion".into(), json!(minecraft));
+        }
+        if !loader.is_empty() {
+            p.insert("loader".into(), json!(loader));
+        }
+    }
+}
+
 /// updateItemFiles: point items at their new files (after an update), with the new version.
 pub fn update_item_files(state: &mut Value, patches: &[(String, String, String)], version: &str) {
     let Some(lib) = state.get_mut("library").and_then(Value::as_array_mut) else { return };
@@ -318,5 +356,21 @@ mod tests {
         let iris = st["library"].as_array().unwrap().iter().find(|i| i["id"] == "mr-iris").unwrap();
         assert_eq!(iris["fileName"], "iris-2.jar");
         assert_eq!(iris["version"], "1.21.5");
+    }
+
+    #[test]
+    fn modpack_result_updates_row_and_profile() {
+        let mut st = state();
+        let id = add_local_file(&mut st, r"D:\packs\Fabulous.mrpack", 99, "modpack", 1.0);
+        apply_modpack_result(&mut st, &id, "Fabulous.mrpack", r"C:\lib\Fabulous.mrpack", "Fabulous.mrpack", "1.21.1", "fabric", "Installed Fabulous");
+        let row = &st["library"][0];
+        assert_eq!(row["filePath"], r"C:\lib\Fabulous.mrpack");
+        assert_eq!(row["version"], "1.21.1");
+        assert_eq!(row["description"], "Installed Fabulous");
+        assert_eq!(st["profiles"][0]["mcVersion"], "1.21.1");
+        assert_eq!(st["profiles"][1]["mcVersion"], "1.20.1", "other profiles untouched");
+        // Nothing to take from the pack: the profile stays as it was.
+        apply_modpack_result(&mut st, &id, "x", r"C:\lib\F.mrpack", "", "", "", "");
+        assert_eq!(st["profiles"][0]["mcVersion"], "1.21.1");
     }
 }

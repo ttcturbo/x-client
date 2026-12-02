@@ -58,7 +58,7 @@ fn load_state() -> Value {
 
 impl Shell {
     /// Change launcher-state.json and reload what the window shows. Err is the message to show.
-    fn edit_state<T>(&mut self, f: impl FnOnce(&mut Value) -> T) -> Result<T, String> {
+    pub(crate) fn edit_state<T>(&mut self, f: impl FnOnce(&mut Value) -> T) -> Result<T, String> {
         let dir = data::app_data();
         let mut state = load_state();
         if !state.is_object() {
@@ -71,7 +71,7 @@ impl Shell {
         Ok(out)
     }
 
-    fn toggle_mod(&mut self, item: &Item, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_mod(&mut self, item: &Item, cx: &mut Context<Self>) {
         let on = !item.enabled;
         let profile = self.data.profile().name.clone();
         self.status = match self.edit_state(|st| library::set_enabled(st, &item.id, on)) {
@@ -82,7 +82,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn remove_mod(&mut self, id: &str, cx: &mut Context<Self>) {
+    pub(crate) fn remove_mod(&mut self, id: &str, cx: &mut Context<Self>) {
         self.status = match self.edit_state(|st| library::uninstall(st, id)) {
             Err(e) => e.into(),
             Ok(Removal::NotFound) => "Mod not found".into(),
@@ -102,30 +102,114 @@ impl Shell {
         cx.notify();
     }
 
-    fn import_mods(&mut self, cx: &mut Context<Self>) {
+    /// "Add files": pick files of this kind, add them to the library and the profile, then
+    /// what each kind does next (resource packs are copied into the game, mod packs installed).
+    pub(crate) fn import_files(&mut self, kind: &'static str, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Import".into()) });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else { return };
-            let _ = this.update(cx, |this, cx| {
-                let jars: Vec<_> = paths.into_iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("jar"))).collect();
-                if jars.is_empty() {
-                    this.status = "Pick .jar files to import".into();
-                    cx.notify();
-                    return;
+            let _ = this.update(cx, |this, cx| this.add_files(kind, paths, cx));
+        })
+        .detach();
+    }
+
+    pub(crate) fn add_files(&mut self, kind: &'static str, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        let (label, exts): (&str, &[&str]) = match kind {
+            "resourcepack" => ("Resource pack", &["zip"]),
+            "modpack" => ("Mod pack", &["mrpack", "zip"]),
+            _ => ("Mod", &["jar"]),
+        };
+        let files: Vec<_> = paths.into_iter().filter(|p| p.extension().is_some_and(|e| exts.iter().any(|x| e.eq_ignore_ascii_case(x)))).collect();
+        if files.is_empty() {
+            self.status = format!("Pick {} files to import", exts.iter().map(|e| format!(".{e}")).collect::<Vec<_>>().join(" or ")).into();
+            cx.notify();
+            return;
+        }
+        let now = xclient_core::clock::now_ms();
+        let name_of = |p: &std::path::Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let mut added: Vec<(String, String, String)> = vec![]; // id, path, name
+        let result = self.edit_state(|st| {
+            for p in &files {
+                let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+                let path = p.to_string_lossy().into_owned();
+                let id = library::add_local_file(st, &path, size, kind, now);
+                added.push((id, path, name_of(p)));
+            }
+        });
+        if let Err(e) = result {
+            self.status = e.into();
+            cx.notify();
+            return;
+        }
+        let app = data::app_data().to_string_lossy().into_owned();
+        let root = library_sync::x_client_dir(&app);
+        self.status = match (kind, added.as_slice()) {
+            ("modpack", [(_, _, n), ..]) => format!("Installing mod pack \u{b7} {n}"),
+            ("resourcepack", [(_, _, n)]) => format!("Resource pack added \u{b7} {n} \u{2192} resourcepacks folder"),
+            (_, [(_, _, n)]) if kind == "mod" => format!("Imported {n}"),
+            (_, list) => format!("{label}s added \u{b7} {}", list.len()),
+        }
+        .into();
+        if kind == "resourcepack" {
+            for (_, path, name) in &added {
+                if let Err(e) = library_sync::install_resource_pack_to_game(&root, Some(path), Some(name), true) {
+                    self.status = format!("Could not copy {name}: {}", e.message()).into();
                 }
-                let now = xclient_core::clock::now_ms();
-                let names: Vec<String> = jars.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
-                let result = this.edit_state(|st| {
-                    for p in &jars {
-                        let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-                        library::add_local_file(st, &p.to_string_lossy(), size, "mod", now);
+            }
+        }
+        if kind == "modpack" {
+            for (id, path, name) in added.clone() {
+                self.install_modpack(id, path, name, cx);
+            }
+        }
+        crate::applog::info(&self.status);
+        cx.notify();
+    }
+
+    /// Save the archive, install it into the game folder, and take the pack's version / loader.
+    fn install_modpack(&mut self, id: String, path: String, name: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let app = data::app_data().to_string_lossy().into_owned();
+            let (a2, n2) = (app.clone(), name.clone());
+            let task = http::runtime().spawn(crate::game::off_thread(
+                move || async move {
+                    let persisted = xclient_core::modpacks::persist_modpack_archive(&a2, &path, &n2)?;
+                    if !js::truthy(persisted.get("ok")) {
+                        return Err(js::or_empty(persisted.get("message")));
                     }
-                });
-                this.status = match result {
-                    Ok(()) if names.len() == 1 => format!("Imported {}", names[0]).into(),
-                    Ok(()) => format!("Imported {} mods", names.len()).into(),
-                    Err(e) => e.into(),
-                };
+                    let game_dir = library_sync::ensure_game_dirs(&library_sync::x_client_dir(&a2))?;
+                    let saved = js::or_empty(persisted.get("filePath"));
+                    let mut log = |l: String| game_log::log(&l, "info");
+                    let r = xclient_core::modpacks::install_modpack(&saved, &game_dir, &mut log).await?;
+                    Ok((persisted, r))
+                },
+                Err,
+            ));
+            let r = task.await.unwrap_or_else(|e| Err(e.to_string()));
+            let _ = this.update(cx, |this, cx| {
+                match r {
+                    Err(e) => this.status = format!("Could not install {name}: {e}").into(),
+                    Ok((persisted, r)) => {
+                        let g = |k: &str| js::or_empty(r.get(k));
+                        let minecraft = [g("minecraft"), g("mcVersion")].into_iter().find(|s| !s.is_empty()).unwrap_or_default();
+                        let failed = js::to_number(r.get("failed")) as u64;
+                        let message = {
+                            let w = g("warning");
+                            if !w.is_empty() {
+                                w
+                            } else {
+                                let n = g("name");
+                                format!("Installed {}{}", if n.is_empty() { "mod pack".into() } else { n }, if failed > 0 { format!(" ({failed} file(s) couldn't download)") } else { String::new() })
+                            }
+                        };
+                        let (fp, fname) = (js::or_empty(persisted.get("filePath")), js::or_empty(persisted.get("fileName")));
+                        let loader = g("loader");
+                        this.status = match this.edit_state(|st| library::apply_modpack_result(st, &id, &name, &fp, &fname, &minecraft, &loader, &message)) {
+                            Ok(()) => message.into(),
+                            Err(e) => e.into(),
+                        };
+                    }
+                }
                 crate::applog::info(&this.status);
                 cx.notify();
             });
@@ -134,7 +218,7 @@ impl Shell {
     }
 
     /// Check Modrinth when the mods' files or the version changed since the last check.
-    fn ensure_update_check(&mut self, items: &[Item], cx: &mut Context<Self>) {
+    pub(crate) fn ensure_update_check(&mut self, items: &[Item], cx: &mut Context<Self>) {
         let p = self.data.profile().clone();
         let checked: Vec<&Item> = items.iter().filter(|i| i.kind == "mod" || i.kind == "resourcepack").collect();
         let key = format!(
@@ -261,7 +345,7 @@ impl Shell {
     }
 }
 
-fn btn(id: SharedString, label: impl Into<SharedString>, primary: bool, danger_style: bool) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn btn(id: SharedString, label: impl Into<SharedString>, primary: bool, danger_style: bool) -> gpui::Stateful<gpui::Div> {
     let sel = id.to_string();
     div()
         .id(id)
@@ -279,7 +363,7 @@ fn btn(id: SharedString, label: impl Into<SharedString>, primary: bool, danger_s
         .child(label.into())
 }
 
-fn note(text: impl Into<SharedString>) -> impl IntoElement {
+pub(crate) fn note(text: impl Into<SharedString>) -> impl IntoElement {
     div().flex_none().text_size(px(12.)).text_color(text_mute()).child(text.into())
 }
 
@@ -292,55 +376,59 @@ fn source_color(source: &str) -> gpui::Rgba {
     }
 }
 
-pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
-    let all = shell.mods.items(&shell.data.profile().id.clone());
-    shell.ensure_update_check(&all, cx);
-    let p = shell.data.profile().clone();
+/// ImportZone: a title, a line about it and the Add files button.
+pub(crate) fn drop_zone(id: &'static str, kind: &'static str, title: &'static str, subtitle: SharedString, cx: &mut Context<Shell>) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(16.))
+        .p(px(16.))
+        .rounded(px(10.))
+        .border_1()
+        .border_color(line())
+        .bg(bg_panel())
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).child(title))
+                .child(div().text_size(px(12.)).text_color(text_mute()).child(subtitle)),
+        )
+        .child(btn(id.into(), "Add files", true, false).on_click(cx.listener(move |this, _, _, cx| this.import_files(kind, cx))))
+}
+
+/// The line above My Mods and Resource Packs: what the update check found, and Update all.
+pub(crate) fn update_bar(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
+    let p = shell.data.profile();
     let pending = shell.mods.updates.values().filter(|r| outdated(r)).count();
     let busy = !shell.mods.updating.is_empty();
     let bar_note = match shell.mods.check {
-        Check::Checking => format!("Checking for updates for {}\u{2026}", p.mc_version),
+        Check::Checking => format!("Checking for updates for {}…", p.mc_version),
         Check::Failed => "Can't reach Modrinth to check updates".into(),
         Check::Idle if pending > 0 => format!("{pending} mod/resource pack update{} for {}", if pending == 1 { "" } else { "s" }, p.mc_version),
         Check::Idle => format!("Mods and resource packs are up to date for {}", p.mc_version),
     };
-    let mut page = div().flex().flex_col().gap(px(12.));
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(12.))
+        .child(note(bar_note))
+        .child(
+            btn("update-all".into(), if busy { "Updating…" } else { "Update all" }, pending > 0 && !busy, false)
+                .when(pending == 0 || busy, |d| d.opacity(0.5).cursor_default())
+                .on_click(cx.listener(|this, _, _, cx| this.update_mods(None, cx))),
+        )
+}
 
-    // Import zone (ImportZone kind="mod", list hidden) and the update-all bar.
-    page = page.child(
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(16.))
-            .p(px(16.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(line())
-            .bg(bg_panel())
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).child("Import client mods"))
-                    .child(div().text_size(px(12.)).text_color(text_mute()).child("Add .jar files from anywhere: Fabric, Forge, or NeoForge client mods.")),
-            )
-            .child(btn("import-mods".into(), "Add files", true, false).on_click(cx.listener(|this, _, _, cx| this.import_mods(cx)))),
-    );
-    page = page.child(
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(12.))
-            .child(note(bar_note))
-            .child(
-                btn("update-all".into(), if busy { "Updating\u{2026}" } else { "Update all" }, pending > 0 && !busy, false)
-                    .when(pending == 0 || busy, |d| d.opacity(0.5).cursor_default())
-                    .on_click(cx.listener(|this, _, _, cx| this.update_mods(None, cx))),
-            ),
-    );
+pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
+    let all = shell.mods.items(&shell.data.profile().id.clone());
+    shell.ensure_update_check(&all, cx);
+    let mut page = div().flex().flex_col().gap(px(12.));
+    page = page.child(drop_zone("import-mods", "mod", "Import client mods", "Add .jar files from anywhere: Fabric, Forge, or NeoForge client mods.".into(), cx));
+    page = page.child(update_bar(shell, cx));
 
     let mods: Vec<Item> = all.into_iter().filter(|i| i.kind == "mod").collect();
     if mods.is_empty() {
