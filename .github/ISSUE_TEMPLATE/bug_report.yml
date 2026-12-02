@@ -1,0 +1,34 @@
+name: Bug report
+description: Something in X Client or its in-game mods is broken
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: X Client version
+      description: Shown in Settings → About.
+      placeholder: "1.0.26"
+    validations:
+      required: true
+  - type: input
+    id: mc
+    attributes:
+      label: Minecraft version
+      placeholder: "26.2"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Attach files from %APPDATA%\.xclient\logs. Check them for anything private before you upload.
+      render: text
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other mods installed

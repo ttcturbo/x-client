@@ -109,7 +109,14 @@ async function checkForUpdate(app) {
       setState({ status: 'current', latest: feed?.version || null, message: '' });
       return state;
     }
+    // Never install a file we can't verify: no checksum or a plain-http link means skip it.
+    if (!/^[0-9a-f]{64}$/i.test(String(feed.sha256 || ''))) {
+      throw new Error('Release feed has no valid SHA-256; skipping this update');
+    }
     const url = new URL(feed.url, FEED_URL).toString();
+    if (!url.startsWith('https://') && !process.env.XCLIENT_UPDATE_FEED) {
+      throw new Error('Release download is not HTTPS; skipping this update');
+    }
     // Stage next to the exe so the final swap is a same-drive rename; fall back to temp.
     let dir = path.dirname(target);
     try {
@@ -127,12 +134,10 @@ async function checkForUpdate(app) {
         setState({ progress: p });
       }
     });
-    if (feed.sha256) {
-      const got = await sha256File(dest);
-      if (got.toLowerCase() !== String(feed.sha256).toLowerCase()) {
-        fs.rmSync(dest, { force: true });
-        throw new Error('Downloaded file did not match the release checksum');
-      }
+    const got = await sha256File(dest);
+    if (got.toLowerCase() !== String(feed.sha256).toLowerCase()) {
+      fs.rmSync(dest, { force: true });
+      throw new Error('Downloaded file did not match the release checksum');
     }
     staged = { file: dest, version: feed.version };
     log(app, `update ${feed.version} ready at ${dest}`);

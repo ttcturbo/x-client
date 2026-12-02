@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a launcher feature or an in-game module
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does it help?
+  - type: checkboxes
+    id: fair
+    attributes:
+      label: Fair play
+      options:
+        - label: This doesn't give an unfair advantage on servers (no reach, aim assist, x-ray, auto-clicking and so on).
+          required: true
