@@ -1,10 +1,20 @@
 {
   "name": "x-client",
-  "private": false,
-  "version": "1.0.26",
+  "version": "1.0.27",
   "description": "X Client, the Minecraft launcher",
-  "author": "X Client",
+  "author": "ttcturbo",
   "license": "GPL-3.0-only",
+  "homepage": "https://github.com/ttcturbo/x-client#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ttcturbo/x-client.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ttcturbo/x-client/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {
