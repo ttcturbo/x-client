@@ -799,6 +799,21 @@ mod tests {
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert_eq!(xclient_core::appearance::load_appearance(&dir)["militaryTime"], false);
+        // Crosshair: style, size stepper and the enable switch write mod-menu.json.
+        let xh = |dir: &std::path::Path| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(dir.join(".xclient").join("mod-menu.json")).unwrap()).unwrap() };
+        let b = cx.debug_bounds("xh-style-circle").expect("crosshair style chip drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(xh(&dir)["crosshairPrefs"]["style"], "circle");
+        assert_eq!(xh(&dir)["crosshair"], true, "a tweak turns it on");
+        let b = cx.debug_bounds("xh-size-inc").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(xh(&dir)["crosshairPrefs"]["size"].as_f64(), Some(17.0));
+        let b = cx.debug_bounds("xh-enable").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(xh(&dir)["crosshair"], false);
         shell.update(cx, |s, cx| s.settings.fields[0].update(cx, |i, cx| i.set_text("-XX:+UseZGC", cx)));
         cx.run_until_parked();
         let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();

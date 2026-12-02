@@ -203,6 +203,26 @@ impl Shell {
         cx.notify();
     }
 
+    /// Turn the custom crosshair on/off, or merge a change into its settings (same file the game reads).
+    fn set_crosshair(&mut self, enabled: Option<bool>, patch: Value, cx: &mut Context<Self>) {
+        let (_, prefs) = crosshair_load();
+        let mut merged = prefs.as_object().cloned().unwrap_or_default();
+        if let Some(p) = patch.as_object() {
+            for (k, v) in p {
+                merged.insert(k.clone(), v.clone());
+            }
+        }
+        // Style / size tweaks turn the crosshair on, like the React page.
+        let on = enabled.or(if patch.as_object().is_some_and(|p| !p.is_empty()) { Some(true) } else { None });
+        crosshair_save(on, &xclient_core::mod_menu::normalize_crosshair_prefs(&Value::Object(merged)));
+        self.status = match enabled {
+            Some(true) => "Custom crosshair enabled".into(),
+            Some(false) => "Custom crosshair disabled".into(),
+            None => "Crosshair settings saved".into(),
+        };
+        cx.notify();
+    }
+
     /// Copy share code / Show code: publish the active profile, then copy and/or show the code.
     fn export_code(&mut self, copy: bool, cx: &mut Context<Self>) {
         if self.settings.share_busy {
@@ -441,6 +461,38 @@ impl Shell {
         cx.notify();
     }
 }
+
+fn crosshair_file() -> std::path::PathBuf {
+    data::app_data().join(".xclient").join("mod-menu.json")
+}
+
+/// (enabled, normalized prefs) from mod-menu.json.
+fn crosshair_load() -> (bool, Value) {
+    let raw: Value = std::fs::read_to_string(crosshair_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+    let src = if raw["crosshairPrefs"].is_object() { &raw["crosshairPrefs"] } else { &raw["crosshair"] };
+    let prefs = xclient_core::mod_menu::normalize_crosshair_prefs(if src.is_object() { src } else { &Value::Null });
+    (raw["crosshair"] == Value::Bool(true), prefs)
+}
+
+/// Write only the crosshair keys, leaving the rest of mod-menu.json alone.
+fn crosshair_save(enabled: Option<bool>, prefs: &Value) {
+    let file = crosshair_file();
+    let mut raw: Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+    if !raw.is_object() {
+        raw = json!({});
+    }
+    if let Some(on) = enabled {
+        raw["crosshair"] = json!(on);
+    }
+    raw["crosshairPrefs"] = prefs.clone();
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(&file, js::stringify(&raw, 2));
+}
+
+const XH_STYLES: [(&str, &str); 8] = [("cross", "Cross"), ("dot", "Dot"), ("circle", "Circle"), ("crossdot", "Cross + dot"), ("box", "Box"), ("arrow", "Arrow"), ("tshape", "T-shape"), ("xcross", "X")];
+const XH_COLORS: [(&str, &str); 7] = [("accent", "Accent"), ("#ffffff", "White"), ("#ff3b30", "Red"), ("#34c759", "Green"), ("#0a84ff", "Blue"), ("#ffd60a", "Yellow"), ("#000000", "Black")];
 
 fn section(title: &'static str, about: &'static str) -> gpui::Div {
     div()
@@ -826,6 +878,64 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             .child(stat("Content on profile", owned_count.to_string())),
     );
 
+    // Crosshair
+    let (xh_on, xh) = crosshair_load();
+    let xh_style = xh["style"].as_str().unwrap_or("cross").to_string();
+    let xh_color = xh["color"].as_str().unwrap_or("accent").to_string();
+    let mut styles = div().flex().flex_wrap().gap(px(8.));
+    for (v, label) in XH_STYLES {
+        styles = styles.child(chip(format!("xh-style-{v}").into(), label, xh_style == v).on_click(cx.listener(move |this, _, _, cx| this.set_crosshair(None, json!({ "style": v }), cx))));
+    }
+    let mut colors = div().flex().flex_wrap().gap(px(8.));
+    for (v, label) in XH_COLORS {
+        colors = colors.child(chip(format!("xh-color-{}", v.trim_start_matches('#')).into(), label, xh_color == v).on_click(cx.listener(move |this, _, _, cx| this.set_crosshair(None, json!({ "color": v }), cx))));
+    }
+    let mut xh_card = card()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(div().min_w_0().child(row_copy("Custom crosshair", if xh_on { "On: the game uses the crosshair below." } else { "Off: the game uses the vanilla crosshair." })))
+                .child(toggle("xh-enable", xh_on).on_click(cx.listener(move |this, _, _, cx| this.set_crosshair(Some(!xh_on), json!({}), cx)))),
+        )
+        .child(row_copy("Style", "Shape of the crosshair."))
+        .child(styles)
+        .child(row_copy("Colour", "Accent follows your theme colour."))
+        .child(colors);
+    for (key, label, lo, hi) in [("size", "Size", 0.0, 48.0), ("gap", "Gap", 0.0, 24.0), ("thickness", "Thickness", 0.0, 8.0)] {
+        let cur = xh[key].as_f64().unwrap_or(0.0);
+        xh_card = xh_card.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(row_copy(label, format!("{cur}")))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(btn(format!("xh-{key}-dec").into(), "\u{2212}", false, false).on_click(cx.listener(move |this, _, _, cx| this.set_crosshair(None, json!({ key: (cur - 1.0).clamp(lo, hi) }), cx))))
+                        .child(btn(format!("xh-{key}-inc").into(), "+", false, false).on_click(cx.listener(move |this, _, _, cx| this.set_crosshair(None, json!({ key: (cur + 1.0).clamp(lo, hi) }), cx)))),
+                ),
+        );
+    }
+    for (key, label, sub) in [("outline", "Outline", "A dark edge so it stays visible."), ("dot", "Centre dot", "Adds a dot in the middle."), ("dynamic", "Dynamic", "Spreads while you move."), ("showInF5", "Show in third person", "Keep it visible in F5.")] {
+        let on = xh[key] == Value::Bool(true);
+        xh_card = xh_card.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(div().min_w_0().child(row_copy(label, sub)))
+                .child(btn(format!("xh-{key}").into(), if on { "On" } else { "Off" }, on, false).on_click(cx.listener(move |this, _, _, cx| this.set_crosshair(None, json!({ key: !on }), cx)))),
+        );
+    }
+    let crosshair = section("Crosshair", "Replaces the vanilla crosshair in game. Changes apply the next time Minecraft starts, or live while it runs.").child(xh_card);
+
     div()
         .id("settings-page")
         .debug_selector(|| "settings-page".into())
@@ -836,6 +946,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .pb(px(24.))
         .child(privacy)
         .child(appearance)
+        .child(crosshair)
         .child(accounts_section)
         .child(profiles)
         .child(share)
