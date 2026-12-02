@@ -23,9 +23,17 @@ public final class ViewModelConfig {
         public float scale = 1.0F;
         public float x, y, z;
         public float pitch, yaw, roll;
+        /** The held item on its own, on top of the hand settings: the fist stays where it is. */
+        public float itemScale = 1.0F;
+        public float itemX, itemY, itemZ;
+        public float itemPitch, itemYaw, itemRoll;
 
         boolean isDefault() {
-            return scale == 1.0F && x == 0 && y == 0 && z == 0 && pitch == 0 && yaw == 0 && roll == 0;
+            return scale == 1.0F && x == 0 && y == 0 && z == 0 && pitch == 0 && yaw == 0 && roll == 0 && itemIsDefault();
+        }
+
+        public boolean itemIsDefault() {
+            return itemScale == 1.0F && itemX == 0 && itemY == 0 && itemZ == 0 && itemPitch == 0 && itemYaw == 0 && itemRoll == 0;
         }
     }
 

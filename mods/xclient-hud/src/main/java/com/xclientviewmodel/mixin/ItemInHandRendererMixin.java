@@ -205,13 +205,13 @@ public abstract class ItemInHandRendererMixin {
     private void xcvm$showHand(AbstractClientPlayer player, float frameInterp, float xRot, InteractionHand hand,
             float attack, ItemStack stack, float inverseArmHeight, PoseStack pose, SubmitNodeCollector collector,
             int light, CallbackInfo ci) {
-        if (XCVM$GREYLINE || stack.isEmpty() || xcvm$vanillaPose(player, hand, stack)) return;
+        if (stack.isEmpty() || xcvm$vanillaPose(player, hand, stack)) return;
         int side = xcvm$side(player, hand);
         boolean ownAngle = xcvm$ownAngle(stack);
         boolean bow = stack.is(Items.BOW);
         // a totem is held round its middle, so it sits in the centre of the fist
         boolean totem = stack.is(Items.TOTEM_OF_UNDYING);
-        if (ViewModelConfig.get().showHands && !player.isInvisible()) {
+        if (!XCVM$GREYLINE && ViewModelConfig.get().showHands && !player.isInvisible()) {
             boolean block = stack.getItem() instanceof BlockItem;
             pose.pushPose();
             // the fist sits right under the item, so it sticks up out of the top of the fist, or round the middle of
@@ -224,6 +224,25 @@ public abstract class ItemInHandRendererMixin {
             pose.translate(-side * 0.72F, 0.489F, 1.025F);
             renderPlayerArm(pose, collector, light, 0.0F, 0.0F, side == 1 ? HumanoidArm.RIGHT : HumanoidArm.LEFT);
             pose.popPose();
+        }
+        // the item on its own: moved, turned and sized about the fist, while the fist stays put
+        ViewModelConfig.Hand ih = ViewModelConfig.get().hand(hand == InteractionHand.MAIN_HAND);
+        float iw = xcvm$strength(hand);
+        if (iw > 0 && !ih.itemIsDefault()) {
+            boolean blk = stack.getItem() instanceof BlockItem;
+            float fx = (ownAngle || bow || totem) ? side * 0.07F : blk ? 0.0F : side * 0.22F;
+            float fy = (ownAngle || bow || totem) ? 0.2F : -0.16F - (blk ? 0.0F : 0.02F);
+            float fz = (ownAngle || bow || totem) ? 0.07F : blk ? 0.08F : 0.12F;
+            pose.translate(iw * ih.itemX * side, iw * ih.itemY, iw * ih.itemZ);
+            pose.translate(fx, fy, fz);
+            if (ih.itemPitch != 0) XClientViewModel.rot(pose, Axis.XP.rotationDegrees(iw * ih.itemPitch));
+            if (ih.itemYaw != 0) XClientViewModel.rot(pose, Axis.YP.rotationDegrees(iw * ih.itemYaw * side));
+            if (ih.itemRoll != 0) XClientViewModel.rot(pose, Axis.ZP.rotationDegrees(iw * ih.itemRoll * side));
+            if (ih.itemScale != 1.0F) {
+                float is = 1.0F + (ih.itemScale - 1.0F) * iw;
+                pose.scale(is, is, is);
+            }
+            pose.translate(-fx, -fy, -fz);
         }
         if (ownAngle || bow) {
             // the crossbow, trident or shield goes back to vanilla's angle round the fist; the bow, drawn corner to

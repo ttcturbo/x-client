@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "xclienthud",
-  "version": "1.6.36",
+  "version": "1.6.37",
   "name": "X Client HUD",
   "description": "In-game HUD for X Client (overlay-styled panels, draggable layout, vanilla potion icons).",
   "authors": ["X Client"],

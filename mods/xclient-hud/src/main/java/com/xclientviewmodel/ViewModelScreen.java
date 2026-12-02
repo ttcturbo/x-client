@@ -306,6 +306,18 @@ public final class ViewModelScreen extends Screen {
                 () -> h.get().yaw = 0));
         rows.add(new Row("Rotation Z (Roll)", () -> slider(-180, 180, 1, "%.0f°", () -> h.get().roll, v -> h.get().roll = v),
                 () -> h.get().roll = 0));
+        rows.add(Row.header(title + " Item Only"));
+        rows.add(new Row("Item Scale", () -> slider(0.1F, 3, 0.01F, "%.2f", () -> h.get().itemScale, v -> h.get().itemScale = v),
+                () -> h.get().itemScale = 1));
+        rows.add(new Row("Item Position X", () -> slider(-1, 1, 0.01F, "%.2f", () -> h.get().itemX, v -> h.get().itemX = v), () -> h.get().itemX = 0));
+        rows.add(new Row("Item Position Y", () -> slider(-1, 1, 0.01F, "%.2f", () -> h.get().itemY, v -> h.get().itemY = v), () -> h.get().itemY = 0));
+        rows.add(new Row("Item Position Z", () -> slider(-1, 1, 0.01F, "%.2f", () -> h.get().itemZ, v -> h.get().itemZ = v), () -> h.get().itemZ = 0));
+        rows.add(new Row("Item Rotation X", () -> slider(-180, 180, 1, "%.0f°", () -> h.get().itemPitch, v -> h.get().itemPitch = v),
+                () -> h.get().itemPitch = 0));
+        rows.add(new Row("Item Rotation Y", () -> slider(-180, 180, 1, "%.0f°", () -> h.get().itemYaw, v -> h.get().itemYaw = v),
+                () -> h.get().itemYaw = 0));
+        rows.add(new Row("Item Rotation Z", () -> slider(-180, 180, 1, "%.0f°", () -> h.get().itemRoll, v -> h.get().itemRoll = v),
+                () -> h.get().itemRoll = 0));
     }
 
     private static Row toggle(String label, Supplier<Boolean> get, Consumer<Boolean> set) {

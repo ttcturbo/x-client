@@ -7,6 +7,12 @@ import com.xclientviewmodel.XClientViewModel;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.resources.model.cuboid.ItemTransform;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+import java.util.function.Consumer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
@@ -128,7 +134,6 @@ public abstract class ItemInHandRendererMixin {
 
     /** Rotation and scale turn the item about its own grip, right before it is drawn. */
     @Inject(method = "submitArmWithItem", at = {
-            @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V"),
             @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;renderPlayerArm(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;IFFLnet/minecraft/world/entity/HumanoidArm;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;)V")
     })
     private void xcvm$rotateScale(PlayerRenderState player, FirstPersonHandsAndItemsRenderState hands, float frameInterp, float xRot, InteractionHand hand,
@@ -195,32 +200,106 @@ public abstract class ItemInHandRendererMixin {
     @Unique private static final boolean XCVM$GREYLINE = FabricLoader.getInstance().isModLoaded("greyline");
 
     /**
-     * Show Hands: draw the arm holding the item. It rides the item's own transform, so it swings with it and the
-     * position, rotation and scale settings move it too.
+     * Where the fist closes on the held item, in the space before the item's own display transform, or null when the
+     * item has no model points to go by (special models). The item's display transform is run over its model points,
+     * the lowest point is the handle or bottom, and the fist sits just behind it.
+     */
+    @Unique
+    private static float[] xcvm$grip(ItemStackRenderState st, int side) {
+        try {
+            ItemStackRenderStateAccessor acc = (ItemStackRenderStateAccessor) (Object) st;
+            if (acc.xcvm$layerCount() < 1) return null;
+            ItemTransform t = ((LayerRenderStateAccessor) (Object) acc.xcvm$layers()[0]).xcvm$itemTransform();
+            boolean left = acc.xcvm$context().leftHand();
+            Matrix4f m = new Matrix4f();
+            if (t != null && t != ItemTransform.NO_TRANSFORM) {
+                float tx = t.translation().x(), ry = t.rotation().y(), rz = t.rotation().z();
+                if (left) {
+                    tx = -tx;
+                    ry = -ry;
+                    rz = -rz;
+                }
+                float d = 0.017453292F;
+                m.translate(tx, t.translation().y(), t.translation().z());
+                m.rotate(new Quaternionf().rotationXYZ(t.rotation().x() * d, ry * d, rz * d));
+                m.scale(t.scale().x(), t.scale().y(), t.scale().z());
+            }
+            m.translate(-0.5F, -0.5F, -0.5F);
+            java.util.ArrayList<Vector3f> pts = new java.util.ArrayList<>();
+            Consumer<org.joml.Vector3fc> take = v -> pts.add(m.transformPosition(new Vector3f(v)));
+            st.visitExtents(take);
+            if (pts.isEmpty()) return null;
+            float minY = Float.MAX_VALUE, minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE;
+            for (Vector3f p : pts) {
+                minY = Math.min(minY, p.y);
+                minX = Math.min(minX, p.x);
+                maxX = Math.max(maxX, p.x);
+            }
+            float sx = 0, sz = 0;
+            int n = 0;
+            for (Vector3f p : pts) {
+                if (p.y <= minY + 0.05F) {
+                    sx += p.x;
+                    sz += p.z;
+                    n++;
+                }
+            }
+            float gx = sx / n, gz = sz / n;
+            // a flat item (a sprite turned side on) is gripped from the outside; a solid one from underneath
+            boolean thin = maxX - minX < 0.12F;
+            if (thin) return new float[] {gx + side * 0.15F, minY + 0.07F, gz + 0.21F};
+            return new float[] {gx, minY + 0.04F, gz + 0.09F};
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    /**
+     * Everything that happens to the held item right before it is drawn: the hand's rotation and scale, the Show
+     * Hands fist, then the item-only settings. Done in one place so the order is fixed.
      */
     @Inject(method = "submitArmWithItem", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V"))
     private void xcvm$showHand(PlayerRenderState player, FirstPersonHandsAndItemsRenderState hands, float frameInterp, float xRot, InteractionHand hand,
             float attack, ItemStack stack, float inverseArmHeight, PoseStack pose, SubmitNodeCollector collector,
             int light, CallbackInfo ci) {
-        if (XCVM$GREYLINE || stack.isEmpty() || xcvm$vanillaPose(player, hands, hand, stack)) return;
+        if (stack.isEmpty() || xcvm$vanillaPose(player, hands, hand, stack)) return;
+        xcvm$rotateScale(player, hands, frameInterp, xRot, hand, attack, stack, inverseArmHeight, pose, collector, light, ci);
         int side = xcvm$side(player, hand);
         boolean ownAngle = xcvm$ownAngle(stack);
         boolean bow = stack.is(Items.BOW);
         // a totem is held round its middle, so it sits in the centre of the fist
         boolean totem = stack.is(Items.TOTEM_OF_UNDYING);
-        if (ViewModelConfig.get().showHands && !player.avatarRenderState.isInvisible) {
-            boolean block = stack.getItem() instanceof BlockItem;
+        ViewModelConfig cfg = ViewModelConfig.get();
+        float[] fist;
+        if (ownAngle || bow || totem) fist = new float[] {side * 0.07F, 0.2F, 0.07F};
+        else {
+            ItemStackRenderState st = hand == InteractionHand.MAIN_HAND ? hands.mainHandRenderState : hands.offHandRenderState;
+            fist = xcvm$grip(st, side);
+            if (fist == null) fist = stack.getItem() instanceof BlockItem ? new float[] {0.0F, -0.16F, 0.08F} : new float[] {side * 0.22F, -0.18F, 0.12F};
+        }
+        if (!XCVM$GREYLINE && cfg.showHands && !player.avatarRenderState.isInvisible) {
             pose.pushPose();
-            // the fist sits right under the item, so it sticks up out of the top of the fist, or round the middle of
-            // a bow or an item vanilla holds at its own angle
-            if (ownAngle || bow || totem) pose.translate(side * 0.07F, 0.2F, 0.07F);
-            else if (block) pose.translate(0.0F, -0.16F, 0.08F);
-            else pose.translate(side * 0.22F, -0.18F, 0.12F);
+            pose.translate(fist[0], fist[1], fist[2]);
             // the arm points straight forward from your body to the fist, untilted
             // renderPlayerArm draws the fist at about (0.72, -0.489, -1.025)
             pose.translate(-side * 0.72F, 0.489F, 1.025F);
             renderPlayerArm(pose, collector, light, 0.0F, 0.0F, side == 1 ? HumanoidArm.RIGHT : HumanoidArm.LEFT, player);
             pose.popPose();
+        }
+        // the item on its own: moved, turned and sized about the fist, while the fist stays put
+        ViewModelConfig.Hand h = cfg.hand(hand == InteractionHand.MAIN_HAND);
+        float w = xcvm$strength(hand);
+        if (w > 0 && !h.itemIsDefault()) {
+            pose.translate(w * h.itemX * side, w * h.itemY, w * h.itemZ);
+            pose.translate(fist[0], fist[1], fist[2]);
+            if (h.itemPitch != 0) XClientViewModel.rot(pose, Axis.XP.rotationDegrees(w * h.itemPitch));
+            if (h.itemYaw != 0) XClientViewModel.rot(pose, Axis.YP.rotationDegrees(w * h.itemYaw * side));
+            if (h.itemRoll != 0) XClientViewModel.rot(pose, Axis.ZP.rotationDegrees(w * h.itemRoll * side));
+            if (h.itemScale != 1.0F) {
+                float s = 1.0F + (h.itemScale - 1.0F) * w;
+                pose.scale(s, s, s);
+            }
+            pose.translate(-fist[0], -fist[1], -fist[2]);
         }
         if (ownAngle || bow) {
             // the crossbow, trident or shield goes back to vanilla's angle round the fist; the bow, drawn corner to
