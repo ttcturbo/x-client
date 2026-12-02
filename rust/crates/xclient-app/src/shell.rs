@@ -718,6 +718,34 @@ mod tests {
             assert_eq!(s.status.as_ref(), "Memory set to 8 GB");
             assert_eq!(s.data.profile().memory_gb, 8.0);
         });
+        // Microsoft accounts: no one signed in shows Sign in; two saved accounts switch and remove.
+        assert!(cx.debug_bounds("settings-sign-in").is_some(), "Sign in shown with no account");
+        let store = serde_json::json!({ "version": 2, "activeId": "aaaa", "accounts": {
+            "aaaa": { "profile": { "uuid": "aaaa", "name": "Steve" } },
+            "bbbb": { "profile": { "uuid": "bbbb", "name": "Alex" } } } });
+        let file = xclient_core::auth::account_path(&dir.to_string_lossy());
+        std::fs::create_dir_all(std::path::Path::new(&file).parent().unwrap()).unwrap();
+        std::fs::write(&file, store.to_string()).unwrap();
+        shell.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("account-switch-0").is_none() && cx.debug_bounds("account-switch-1").is_some(), "only the other account can be switched to");
+        let b = cx.debug_bounds("account-switch-1").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| {
+            assert_eq!(s.status.as_ref(), "Switched to Alex");
+            assert_eq!(s.data.account.as_ref().unwrap().name, "Alex");
+        });
+        let b = cx.debug_bounds("account-remove-0").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.status.as_ref(), "Removed Steve · now using Alex"));
+        let b = cx.debug_bounds("account-remove-0").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert!(s.data.account.is_none()));
+        std::fs::remove_file(&file).ok();
+
         // Privacy starts on (the default); Off then On again. The clock is the shared appearance file.
         let privacy = |dir: &std::path::Path| xclient_core::privacy::is_local_only(Some(dir));
         assert!(privacy(&dir));

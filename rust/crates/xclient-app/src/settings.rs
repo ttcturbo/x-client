@@ -301,6 +301,20 @@ impl Shell {
         cx.notify();
     }
 
+    /// Switch or remove a saved Microsoft account (the core's rules and messages).
+    fn account_action(&mut self, remove: bool, uuid: String, cx: &mut Context<Self>) {
+        let app = data::app_data().to_string_lossy().into_owned();
+        let id = json!(uuid);
+        let r = if remove { xclient_core::auth::remove_account(&app, Some(&id)) } else { xclient_core::auth::switch_account(&app, Some(&id)) };
+        self.status = match r {
+            Ok(v) => js::or_empty(v.get("message")).into(),
+            Err(e) => e.into(),
+        };
+        crate::applog::info(&format!("account {}: {}", if remove { "remove" } else { "switch" }, self.status));
+        self.data = crate::data::Snapshot::load(&data::app_data());
+        cx.notify();
+    }
+
     fn set_memory(&mut self, gb: u32, cx: &mut Context<Self>) {
         self.status = match self.edit_state(|st| library::set_profile_field(st, "memoryMaxGb", json!(gb))) {
             Ok(_) => format!("Memory set to {gb} GB").into(),
@@ -446,6 +460,43 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             ),
     );
 
+    // Microsoft accounts
+    let info = xclient_core::auth::get_account_info(&data::app_data().to_string_lossy());
+    let accounts: Vec<Value> = info.get("accounts").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut acct = card();
+    if accounts.is_empty() {
+        acct = acct.child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .child(div().min_w_0().child(row_copy("No accounts signed in", "Add a Microsoft account that owns Minecraft: Java Edition.")))
+                .child(btn("settings-sign-in".into(), if shell.signing_in { "Opening\u{2026}" } else { "Sign in" }, true, false).on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)))),
+        );
+    } else {
+        for (i, a) in accounts.iter().enumerate() {
+            let (name, uuid, active) = (js::or_empty(a.get("name")), js::or_empty(a.get("uuid")), a.get("active") == Some(&Value::Bool(true)));
+            let (u1, u2) = (uuid.clone(), uuid.clone());
+            let mut actions = div().flex().gap(px(8.));
+            if !active {
+                actions = actions.child(btn(format!("account-switch-{i}").into(), "Switch", true, false).on_click(cx.listener(move |this, _, _, cx| this.account_action(false, u1.clone(), cx))));
+            }
+            actions = actions.child(btn(format!("account-remove-{i}").into(), "Remove", false, true).on_click(cx.listener(move |this, _, _, cx| this.account_action(true, u2.clone(), cx))));
+            acct = acct.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(div().flex_none().size(px(40.)).rounded(px(6.)).bg(if active { accent_soft() } else { bg_elevated() }).flex().items_center().justify_center().font_weight(FontWeight::BOLD).child(name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()))
+                    .child(div().flex_1().min_w_0().child(row_copy(format!("{name}{}", if active { " \u{b7} Active" } else { "" }), "Microsoft \u{b7} Java Edition")))
+                    .child(actions),
+            );
+        }
+        acct = acct.child(div().flex().child(btn("settings-add-account".into(), if shell.signing_in { "Opening Microsoft\u{2026}" } else { "Add account" }, false, false).on_click(cx.listener(|this, _, _, cx| this.sign_in(cx)))));
+    }
+    let accounts_section = section("Microsoft accounts", "Save multiple Minecraft accounts and switch who you play as.").child(acct);
+
     // Share profile code
     let busy = shell.settings.share_busy;
     let shown = shell.settings.share_code.clone();
@@ -548,6 +599,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .pb(px(24.))
         .child(privacy)
         .child(appearance)
+        .child(accounts_section)
         .child(profiles)
         .child(share)
         .child(memory)
