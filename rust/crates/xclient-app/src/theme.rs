@@ -1,6 +1,7 @@
 //! Colours and sizes from src/styles/tokens.css (the default purple accent).
 
 use gpui::{Hsla, Rgba, rgb, rgba};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 pub const SIDEBAR_W: f32 = 228.;
 pub const TITLEBAR_H: f32 = 36.;
@@ -32,17 +33,44 @@ pub fn line() -> Rgba {
 pub fn line_strong() -> Rgba {
     rgba(0xffffff29)
 }
-pub fn accent() -> Rgba {
-    rgb(0xa855f7)
+/// The accent colour (0xRRGGBB), changed from Settings; the launcher reads it on every draw.
+static ACCENT: AtomicU32 = AtomicU32::new(0xa855f7);
+
+/// Set the accent from a #rrggbb string (anything else is ignored).
+pub fn set_accent_hex(hex: &str) {
+    if let Some(h) = hex.strip_prefix('#')
+        && h.len() == 6
+        && let Ok(v) = u32::from_str_radix(h, 16)
+    {
+        ACCENT.store(v, Ordering::Relaxed);
+    }
 }
+
+fn accent_rgb() -> (u32, u32, u32) {
+    let v = ACCENT.load(Ordering::Relaxed);
+    ((v >> 16) & 255, (v >> 8) & 255, v & 255)
+}
+
+pub fn accent() -> Rgba {
+    rgb(ACCENT.load(Ordering::Relaxed))
+}
+/// The accent mixed 28% toward white, like the React tokens.
 pub fn accent_bright() -> Rgba {
-    rgb(0xc084fc)
+    let (r, g, b) = accent_rgb();
+    let m = |c: u32| ((c as f32 + (255.0 - c as f32) * 0.28).round() as u32).min(255);
+    rgb((m(r) << 16) | (m(g) << 8) | m(b))
 }
 pub fn accent_soft() -> Rgba {
-    rgba(0xa855f721)
+    rgba((ACCENT.load(Ordering::Relaxed) << 8) | 0x21)
 }
+/// Ink on a filled accent surface: black on light accents, white otherwise.
 pub fn on_accent() -> Rgba {
-    rgb(0xffffff)
+    let (r, g, b) = accent_rgb();
+    let lin = |c: u32| {
+        let s = c as f32 / 255.0;
+        if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+    };
+    if 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) > 0.38 { rgb(0x111113) } else { rgb(0xffffff) }
 }
 pub fn text() -> Rgba {
     rgb(0xf4f4f6)

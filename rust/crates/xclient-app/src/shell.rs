@@ -810,6 +810,12 @@ mod tests {
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert_eq!(xh(&dir)["crosshairPrefs"]["size"].as_f64(), Some(17.0));
+        let b = cx.debug_bounds("accent-3b82f6").expect("accent chip drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(xclient_core::appearance::load_appearance(&dir)["accentColor"], "#3b82f6");
+        assert_eq!(crate::theme::accent(), gpui::rgb(0x3b82f6));
+        crate::theme::set_accent_hex("#a855f7");
         let b = cx.debug_bounds("xh-enable").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();

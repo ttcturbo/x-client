@@ -196,6 +196,13 @@ impl Shell {
         cx.notify();
     }
 
+    fn set_accent(&mut self, hex: &str, cx: &mut Context<Self>) {
+        xclient_core::appearance::save_appearance(&data::app_data(), Some(&json!({ "accentColor": hex, "accentMode": "solid" })));
+        crate::theme::set_accent_hex(hex);
+        self.status = "Accent colour saved".into();
+        cx.notify();
+    }
+
     fn set_military_time(&mut self, on: bool, cx: &mut Context<Self>) {
         xclient_core::appearance::save_appearance(&data::app_data(), Some(&json!({ "militaryTime": on })));
         self.logs.military = on;
@@ -491,6 +498,7 @@ fn crosshair_save(enabled: Option<bool>, prefs: &Value) {
     let _ = std::fs::write(&file, js::stringify(&raw, 2));
 }
 
+const ACCENTS: [(&str, &str); 7] = [("#a855f7", "Purple"), ("#3b82f6", "Blue"), ("#22d3ee", "Cyan"), ("#34d399", "Green"), ("#f59e0b", "Amber"), ("#f43f5e", "Rose"), ("#e5e7eb", "White")];
 const XH_STYLES: [(&str, &str); 8] = [("cross", "Cross"), ("dot", "Dot"), ("circle", "Circle"), ("crossdot", "Cross + dot"), ("box", "Box"), ("arrow", "Arrow"), ("tshape", "T-shape"), ("xcross", "X")];
 const XH_COLORS: [(&str, &str); 7] = [("accent", "Accent"), ("#ffffff", "White"), ("#ff3b30", "Red"), ("#34c759", "Green"), ("#0a84ff", "Blue"), ("#ffd60a", "Yellow"), ("#000000", "Black")];
 
@@ -587,8 +595,13 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
 
     // Appearance (the 24-hour clock; scale and accent colour aren't in the native app yet)
     let military = xclient_core::appearance::load_appearance(&data::app_data())["militaryTime"] == Value::Bool(true);
+    let cur_accent = xclient_core::appearance::load_appearance(&data::app_data())["accentColor"].as_str().unwrap_or("#a855f7").to_string();
+    let mut accents = div().flex().flex_wrap().gap(px(8.));
+    for (hex, label) in ACCENTS {
+        accents = accents.child(chip(format!("accent-{}", hex.trim_start_matches('#')).into(), label, cur_accent == hex).on_click(cx.listener(move |this, _, _, cx| this.set_accent(hex, cx))));
+    }
     let appearance = section("Appearance", "Launcher chrome, accent, and how big the in-game HUD is.").child(
-        card().child(
+        card().child(row_copy("Accent colour", "Buttons, highlights and the active page.")).child(accents).child(
             div()
                 .flex()
                 .items_center()

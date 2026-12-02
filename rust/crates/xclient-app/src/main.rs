@@ -40,6 +40,7 @@ fn main() {
     if !smoke {
         let dir = data::app_data();
         applog::init(&dir);
+        theme::set_accent_hex(xclient_core::appearance::load_appearance(&dir)["accentColor"].as_str().unwrap_or("#a855f7"));
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
         applog::info(&format!("X Client native {} starting: exe {exe}, appData {}", env!("CARGO_PKG_VERSION"), dir.display()));
         applog::info(&format!("electron dir {}", game::electron_dir()));
