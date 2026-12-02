@@ -68,6 +68,7 @@ pub struct Shell {
     pub mods: crate::mods::ModsState,
     pub shaders: crate::shaders::ShadersState,
     pub browse: crate::browse::BrowseState,
+    pub shots: crate::screenshots::ShotsState,
     /// The top bar's search box (Browse Mods, My Mods, Resource Packs).
     pub search: gpui::Entity<crate::input::TextInput>,
 }
@@ -103,6 +104,7 @@ impl Shell {
             mods: Default::default(),
             shaders: crate::shaders::ShadersState::new(cx),
             browse: Default::default(),
+            shots: crate::screenshots::ShotsState::new(cx),
             search,
         };
         me.load_servers(cx);
@@ -149,6 +151,12 @@ impl Shell {
     }
 
     pub fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page == Page::Screenshots && self.page != Page::Screenshots {
+            // A fresh visit, like the React page remounting: reload, back to the top folder.
+            self.shots.loaded = false;
+            self.shots.viewing = None;
+            self.shots.path = Default::default();
+        }
         self.page = page;
         self.profile_menu = false;
         cx.notify();
@@ -457,6 +465,7 @@ impl Shell {
             Page::Library => crate::mods::render(self, cx).into_any_element(),
             Page::Shaders => crate::shaders::render(self, cx).into_any_element(),
             Page::Browse => crate::browse::render(self, cx).into_any_element(),
+            Page::Screenshots => crate::screenshots::render(self, cx).into_any_element(),
             Page::About => crate::about::render().into_any_element(),
             Page::Packs => crate::packs::render(self, crate::packs::Kind::ModPack, cx).into_any_element(),
             Page::Resources => crate::packs::render(self, crate::packs::Kind::ResourcePack, cx).into_any_element(),
@@ -513,7 +522,8 @@ impl Render for Shell {
                                     .flex_1()
                                     .min_h_0()
                                     .child(div().id("content").size_full().p(px(16.)).overflow_y_scroll().child(page))
-                                    .when(self.launching, |d| d.child(crate::logs::launch_overlay(self, cx))),
+                                    .when(self.launching, |d| d.child(crate::logs::launch_overlay(self, cx)))
+                                    .children(if self.page == Page::Screenshots { crate::screenshots::lightbox(self, cx) } else { None }),
                             )
                             .child(self.status_bar()),
                     ),
@@ -658,6 +668,30 @@ mod tests {
         cx.run_until_parked();
         shell.update(cx, |s, cx| {
             s.search.update(cx, |i, cx| i.set_text("", cx));
+        });
+
+        // Screenshots: shots from the folder show this month; the lightbox opens and steps.
+        let shots_dir = dir.join(".xclient").join("screenshots");
+        std::fs::create_dir_all(&shots_dir).unwrap();
+        std::fs::write(shots_dir.join("a.png"), b"x").unwrap();
+        std::fs::write(shots_dir.join("b.png"), b"xy").unwrap();
+        shell.update(cx, |s, cx| s.navigate(Page::Screenshots, cx));
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.shots.shots.len(), 2));
+        assert!(cx.debug_bounds("shot-0").is_some(), "thumbnails drawn");
+        shell.update(cx, |s, cx| {
+            s.shots.viewing = Some(0);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("shot-newer").is_some(), "lightbox drawn");
+        shell.update(cx, |s, cx| s.step_shot(1, cx));
+        shell.read_with(cx, |s, _| assert_eq!(s.shots.viewing, Some(1)));
+        shell.update(cx, |s, cx| s.step_shot(5, cx));
+        shell.read_with(cx, |s, _| assert_eq!(s.shots.viewing, Some(1), "stops at the last shot"));
+        shell.update(cx, |s, cx| {
+            s.shots.viewing = None;
+            cx.notify();
         });
 
         shell.update(cx, |s, cx| s.navigate(Page::About, cx));
