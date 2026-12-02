@@ -126,6 +126,7 @@ impl Shell {
         me.watch_inbox(window, cx);
         if !smoke {
             me.watch_recording_commands(cx);
+            me.scan_game_library();
         }
         if !smoke && xclient_core::appearance::load_appearance(&dir)["accentMode"] == "rainbow" {
             me.start_rainbow(cx);

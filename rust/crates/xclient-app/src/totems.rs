@@ -2,7 +2,7 @@
 //! totem of undying's texture and pop sound, and the music discs' songs. First pass: apply the
 //! X Client totem or a PNG / resource pack, reset it; pick the pop sound (built-in, saved, a new
 //! file with a clip start); per disc, choose a song file or a YouTube link, jukebox / ears, reset.
-//! Not yet: the texture editor, the sound waveform, disc volume, (the Video HUD card is here).
+//! Disc icons come from the game's client jar. (the Video HUD card is here).
 
 use crate::input::{InputEvent, TextInput};
 use crate::mods::{btn, note};
@@ -70,6 +70,20 @@ fn disc_paths() -> discs::Paths {
         resources_dir: String::new(),
         temp_dir: std::env::temp_dir().to_string_lossy().into_owned(),
     }
+}
+
+/// The disc's texture (a data URL from the client jar) as a PNG file the image element can load.
+fn disc_icon_file(id: &str, data_url: &str) -> Option<PathBuf> {
+    use base64::Engine;
+    let b64 = data_url.strip_prefix("data:image/png;base64,")?;
+    let dir = PathBuf::from(std::env::var("LOCALAPPDATA").ok()?).join("xclient-rs").join("discicons");
+    let file = dir.join(format!("{id}.png"));
+    if !file.exists() {
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::write(&file, bytes).ok()?;
+    }
+    Some(file)
 }
 
 fn hex(c: &str) -> gpui::Rgba {
@@ -524,7 +538,10 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                             this.totems.selected_disc = e2.clone();
                             cx.notify();
                         }))
-                        .child(div().flex_none().size(px(14.)).rounded_full().bg(hex(&color)))
+                        .child(match disc_icon_file(&id, &js::or_empty(disc.get("icon"))) {
+                            Some(f) => gpui::img(f).size(px(20.)).flex_none().into_any_element(),
+                            None => div().flex_none().size(px(14.)).rounded_full().bg(hex(&color)).into_any_element(),
+                        })
                         .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(name)).child(div().text_size(px(11.)).text_color(text_mute()).child(if is_custom { format!("{artist} \u{b7} replaced by {source}") } else { artist })))
                         .child(dim(shell, actions)),
                 );

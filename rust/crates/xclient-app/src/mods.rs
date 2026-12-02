@@ -73,6 +73,23 @@ impl Shell {
         Ok(out)
     }
 
+    /// useLibrary's startup rescan of .xclient: files on disk the library does not know join it.
+    pub(crate) fn scan_game_library(&mut self) {
+        if cfg!(test) {
+            return;
+        }
+        let app = data::app_data().to_string_lossy().into_owned();
+        let Ok(r) = xclient_core::library_sync::scan_game_library_files(&app) else { return };
+        let items = r.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+        if items.is_empty() {
+            return;
+        }
+        let now = xclient_core::clock::now_ms();
+        if let Ok(true) = self.edit_state(|st| library::claim_disk_items(st, &items, now)) {
+            crate::applog::info("claimed files found in .xclient");
+        }
+    }
+
     pub(crate) fn toggle_mod(&mut self, item: &Item, cx: &mut Context<Self>) {
         let on = !item.enabled;
         let profile = self.data.profile().name.clone();

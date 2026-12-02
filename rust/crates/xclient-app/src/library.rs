@@ -229,6 +229,45 @@ pub fn add_local_file(state: &mut Value, path: &str, size: u64, kind: &str, now_
     id
 }
 
+/// The rescan of .xclientmods and resourcepacks (useLibrary's effect): files the library does not
+/// know become "Found in .xclient folder" rows the active profile owns; a row without a path gets
+/// the file's. Returns whether anything changed.
+pub fn claim_disk_items(state: &mut Value, disk: &[Value], now_ms: f64) -> bool {
+    let mut changed = false;
+    let mut claimed = vec![];
+    for d in disk {
+        let (kind, file, path, size) = (s(d, "kind"), s(d, "fileName"), s(d, "filePath"), js::to_number(d.get("size")));
+        if file.is_empty() {
+            continue;
+        }
+        let key = file.to_lowercase();
+        let pos = library(state).iter().position(|i| s(i, "kind") == kind && s(i, "fileName").to_lowercase() == key);
+        if let Some(pos) = pos {
+            if s(&library(state)[pos], "filePath").is_empty() && !path.is_empty() {
+                if let Some(o) = state["library"][pos].as_object_mut() {
+                    o.insert("filePath".into(), json!(path));
+                    changed = true;
+                }
+            }
+            continue;
+        }
+        let id = format!("disk-{kind}-{file}-{size}");
+        static EXT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"(?i).(jar|zip)$").unwrap());
+        let item = json!({ "id": id, "title": EXT.replace(&file, "").into_owned(), "source": "local", "kind": kind, "fileName": file, "filePath": path, "description": "Found in .xclient folder", "addedAt": now_ms });
+        if let Value::Object(m) = state {
+            if let Some(a) = m.entry("library").or_insert_with(|| json!([])).as_array_mut() {
+                a.insert(0, item);
+            }
+        }
+        claimed.push(id);
+        changed = true;
+    }
+    if !claimed.is_empty() {
+        add_to_active_profile(state, &claimed);
+    }
+    changed
+}
+
 /// After a mod pack installs: its row points at the saved archive and takes the pack's
 /// Minecraft version / loader / message, and the active profile switches to the pack's version
 /// and loader (updateActiveProfile; vanilla can't stay with mods enabled).
