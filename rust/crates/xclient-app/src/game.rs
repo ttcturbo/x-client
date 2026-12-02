@@ -366,6 +366,20 @@ fn game_pids_script(game_dir: &str) -> String {
     )
 }
 
+/// The least-busy logical core in lines of "<index or 'socket,core'> <percent>".
+pub(crate) fn quietest_core(sample: &str) -> Option<u32> {
+    let mut best: Option<(f64, u32)> = None;
+    for l in sample.lines() {
+        let mut it = l.split_whitespace();
+        let (Some(name), Some(v)) = (it.next(), it.next()) else { continue };
+        let (Ok(idx), Ok(busy)) = (name.rsplit(',').next().unwrap_or(name).parse::<u32>(), v.parse::<f64>()) else { continue };
+        if best.is_none_or(|(b, _)| busy < b) {
+            best = Some((busy, idx));
+        }
+    }
+    best.map(|(_, i)| i)
+}
+
 async fn powershell(script: String) -> Option<String> {
     tokio::task::spawn_blocking(move || {
         let args: Vec<String> = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"].iter().map(|s| s.to_string()).chain([script]).collect();
@@ -431,8 +445,21 @@ impl gs::Host for GameHost {
         win32::set_priority(pid, win32::Priority::AboveNormal).then(|| "above normal".into())
     }
     fn pin_launcher_to_quiet_cores(&self) -> gs::BoxFuture<Option<Vec<u32>>> {
-        // Not in the native app yet: the launcher keeps every core.
-        Box::pin(async { None })
+        // performance.cjs pinLauncherToQuietCores: the least-busy core, lowest priority, until the game closes
+        let s = performance::load_settings(&self.app_data);
+        let off = s.get("enabled") == Some(&json!(false)) || s.get("pinLauncher") == Some(&json!(false));
+        Box::pin(async move {
+            let count = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0);
+            if off || count < 4 {
+                return None;
+            }
+            let sample = powershell(r#"(Get-Counter '\Processor(*)\% Processor Time' -SampleInterval 1 -MaxSamples 1).CounterSamples | Where-Object { $_.InstanceName -ne '_total' } | ForEach-Object { "$($_.InstanceName) $($_.CookedValue)" }"#.into()).await?;
+            let core = quietest_core(&sample)?;
+            let mask: u64 = 1u64 << core.min(62);
+            let pid = std::process::id();
+            powershell(format!("$p = Get-Process -Id {pid}; $p.ProcessorAffinity = [IntPtr]{mask}; $p.PriorityClass = 'Idle'")).await?;
+            Some(vec![core])
+        })
     }
     fn idle_launcher_priority(&self) {}
     fn minimize_launcher_if_boosted(&self) -> Result<bool, String> {
@@ -449,7 +476,16 @@ impl gs::Host for GameHost {
     fn restore_launcher(&self) {
         self.post(UiEvent::Restore);
     }
-    fn unpin_launcher(&self) {}
+    fn unpin_launcher(&self) {
+        let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).min(63);
+        let mask: u64 = (1u64 << n) - 1;
+        let pid = std::process::id();
+        let script = format!("$p = Get-Process -Id {pid}; $p.ProcessorAffinity = [IntPtr]{mask}; $p.PriorityClass = 'Normal'");
+        std::thread::spawn(move || {
+            let args: Vec<String> = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"].iter().map(|s| s.to_string()).chain([script]).collect();
+            let _ = proc::run("powershell.exe", &args, Duration::from_secs(8));
+        });
+    }
     fn presence_start(&self, uuid: &str) {
         let log: cape_sync::LogFn = Arc::new(|line: &str, level: &str| game_log::log(line, level));
         cape_sync::start_presence_heartbeat(&self.app_data, Some(&json!(uuid)), vec![PathBuf::from(&self.electron)], Some(log));
@@ -564,6 +600,17 @@ pub async fn launch_minecraft(app_data: String, payload: Value, deps: Arc<RealDe
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn picks_the_quietest_core() {
+        assert_eq!(super::quietest_core("0 35.5
+1 2.25
+2 9
+_total 15"), Some(1));
+        assert_eq!(super::quietest_core("0,3 50
+0,4 1"), Some(4));
+        assert_eq!(super::quietest_core(""), None);
+    }
+
     use super::*;
 
     #[test]

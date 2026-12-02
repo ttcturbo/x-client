@@ -319,6 +319,36 @@ impl Shell {
         .detach();
     }
 
+    /// Find a player's current skin by Minecraft username (Mojang lookup); it joins the results to Save.
+    pub(crate) fn dex_player(&mut self, cx: &mut Context<Self>) {
+        if self.skins.dex_busy {
+            return;
+        }
+        let name = self.skins.dex_input.as_ref().map(|i| i.read(cx).text().trim().to_string()).unwrap_or_default();
+        self.skins.dex_busy = true;
+        self.skins.dex_cape = false;
+        self.skins.dex_note = format!("Looking up {name}…");
+        cx.notify();
+        if cfg!(test) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let task = http::runtime().spawn(async move {
+                let app = crate::data::app_data().to_string_lossy().into_owned();
+                xclient_core::skins::fetch_skin_by_username(&app, &paths(), &json!({ "name": name, "apply": false })).await
+            });
+            let r = task.await.unwrap_or_else(|e| Err(e.to_string())).and_then(|v| {
+                if v["ok"] != Value::Bool(true) {
+                    return Err(js::or_empty(v.get("message")));
+                }
+                let (uuid, name, url) = (js::or_empty(v.get("uuid")), js::or_empty(v.get("playerName")), js::or_empty(v.get("skinUrl")));
+                Ok(json!({ "items": [{ "id": format!("player-{uuid}"), "title": format!("{name}'s skin"), "iconUrl": url, "textureUrl": url, "kind": "skin" }], "hasMore": false }))
+            });
+            let _ = this.update(cx, |this, cx| this.finish_dex(r, 1, cx));
+        })
+        .detach();
+    }
+
     pub(crate) fn finish_dex(&mut self, r: Result<Value, String>, page: u32, cx: &mut Context<Self>) {
         self.skins.dex_busy = false;
         match r {
@@ -780,6 +810,21 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     }
     page = page.child(section_title("Your skins"));
     page = page.child(if skins.is_empty() { div().child(note("No saved skins yet. Add a skin PNG.")).into_any_element() } else { grid.into_any_element() });
+    // Cape review: where your last cape submission stands (the core keeps it in cape-review.json)
+    {
+        let rv = xclient_core::cape_review::review_state(&crate::data::app_data().to_string_lossy());
+        if let Some(st) = rv["status"].as_str() {
+            let reason = rv["reason"].as_str().unwrap_or_default();
+            let label = match st {
+                "pending" => "Your cape is waiting for review.".to_string(),
+                "approved" => "Your cape was approved.".to_string(),
+                "denied" => format!("Your cape was not approved{}", if reason.is_empty() { String::new() } else { format!(": {reason}") }),
+                "revoked" => format!("Your cape approval was withdrawn{}", if reason.is_empty() { String::new() } else { format!(": {reason}") }),
+                other => format!("Cape review: {other}"),
+            };
+            page = page.child(note(label));
+        }
+    }
     if who.is_some() {
         page = page.child(div().flex().child(btn("skins-reset".into(), "Reset skin to default", false, true).on_click(cx.listener(|this, _, _, cx| this.reset_skin(cx)))));
     }
@@ -809,6 +854,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             this.skins.dex_cape = true;
             cx.notify();
         })))
+        .child(btn("dex-player".into(), "Find player", false, false).on_click(cx.listener(|this, _, _, cx| this.dex_player(cx))))
         .child(btn("dex-search".into(), if shell.skins.dex_busy { "Searching\u{2026}" } else { "Search" }, true, false).on_click(cx.listener(|this, _, _, cx| this.dex_search(1, cx))));
     page = page.child(bar);
     if !shell.skins.dex_note.is_empty() {

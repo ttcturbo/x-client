@@ -662,7 +662,7 @@ const ACCENTS: [(&str, &str); 7] = [("#a855f7", "Purple"), ("#3b82f6", "Blue"), 
 const XH_STYLES: [(&str, &str); 8] = [("cross", "Cross"), ("dot", "Dot"), ("circle", "Circle"), ("crossdot", "Cross + dot"), ("box", "Box"), ("arrow", "Arrow"), ("tshape", "T-shape"), ("xcross", "X")];
 const XH_COLORS: [(&str, &str); 7] = [("accent", "Accent"), ("#ffffff", "White"), ("#ff3b30", "Red"), ("#34c759", "Green"), ("#0a84ff", "Blue"), ("#ffd60a", "Yellow"), ("#000000", "Black")];
 
-fn section(title: &'static str, about: &'static str) -> gpui::Div {
+pub(crate) fn section(title: &'static str, about: &'static str) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -671,11 +671,11 @@ fn section(title: &'static str, about: &'static str) -> gpui::Div {
         .child(div().text_size(px(12.)).line_height(px(18.)).text_color(text_dim()).child(about))
 }
 
-fn card() -> gpui::Div {
+pub(crate) fn card() -> gpui::Div {
     div().flex().flex_col().gap(px(14.)).p(px(16.)).rounded(px(8.)).bg(bg_panel()).border_1().border_color(line_subtle())
 }
 
-fn row_copy(title: impl Into<SharedString>, sub: impl Into<SharedString>) -> impl IntoElement {
+pub(crate) fn row_copy(title: impl Into<SharedString>, sub: impl Into<SharedString>) -> impl IntoElement {
     div()
         .flex()
         .flex_col()
@@ -685,7 +685,7 @@ fn row_copy(title: impl Into<SharedString>, sub: impl Into<SharedString>) -> imp
         .child(div().text_size(px(12.)).text_color(text_dim()).child(sub.into()))
 }
 
-fn chip(id: SharedString, label: impl Into<SharedString>, on: bool) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn chip(id: SharedString, label: impl Into<SharedString>, on: bool) -> gpui::Stateful<gpui::Div> {
     let sel = id.to_string();
     div()
         .id(id)
@@ -703,7 +703,7 @@ fn chip(id: SharedString, label: impl Into<SharedString>, on: bool) -> gpui::Sta
 }
 
 /// The On / Off button of a toggle row.
-fn toggle(id: &'static str, on: bool) -> gpui::Stateful<gpui::Div> {
+pub(crate) fn toggle(id: &'static str, on: bool) -> gpui::Stateful<gpui::Div> {
     btn(id.into(), if on { "On" } else { "Off" }, on, false)
 }
 
@@ -1194,6 +1194,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(appearance)
         .child(crosshair)
         .child(discord)
+        .child(crate::record::card_view(shell, cx))
         .child(startup)
         .child(shortcuts)
         .child(accounts_section)

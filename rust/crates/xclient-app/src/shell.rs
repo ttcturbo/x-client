@@ -64,6 +64,7 @@ pub struct Shell {
     /// The Incompatible mods window's payload while it is open.
     pub incompatible: Option<serde_json::Value>,
     pub detail: Option<crate::moddetail::Detail>,
+    pub rec: crate::record::Rec,
     pub progress: (f64, SharedString),
     pub game_running: bool,
     pub signing_in: bool,
@@ -105,6 +106,7 @@ impl Shell {
             launching: false,
             incompatible: None,
             detail: None,
+            rec: crate::record::Rec::load_prefs(),
             progress: (0.0, "".into()),
             game_running: false,
             signing_in: false,
@@ -120,6 +122,9 @@ impl Shell {
         };
         me.load_servers(cx);
         me.watch_inbox(window, cx);
+        if !smoke {
+            me.watch_recording_commands(cx);
+        }
         if !smoke && xclient_core::appearance::load_appearance(&dir)["accentMode"] == "rainbow" {
             me.start_rainbow(cx);
         }
