@@ -39,6 +39,8 @@ pub struct Folder {
 
 pub struct ShotsState {
     pub loaded: bool,
+    /// The folder watcher is running (it re-reads the list when a screenshot appears).
+    pub watching: bool,
     pub dir: String,
     pub shots: Vec<Shot>,
     pub error: String,
@@ -52,7 +54,7 @@ pub struct ShotsState {
 
 impl ShotsState {
     pub fn new(cx: &mut Context<Shell>) -> Self {
-        Self { loaded: false, dir: String::new(), shots: vec![], error: String::new(), path: FolderPath::default(), viewing: None, focus: cx.focus_handle(), thumbs: HashMap::new() }
+        Self { loaded: false, watching: false, dir: String::new(), shots: vec![], error: String::new(), path: FolderPath::default(), viewing: None, focus: cx.focus_handle(), thumbs: HashMap::new() }
     }
 }
 
@@ -160,6 +162,22 @@ fn thumb_cache() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("xclient-rs").join("thumbs")
 }
 
+/// How many files the folder holds and the newest change time (ms): changes when anything is added,
+/// removed or rewritten.
+pub fn folder_signature(dir: &Path) -> (usize, u128) {
+    let mut count = 0;
+    let mut newest = 0;
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            count += 1;
+            if let Some(ms) = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()) {
+                newest = newest.max(ms);
+            }
+        }
+    }
+    (count, newest)
+}
+
 fn app() -> String {
     data::app_data().to_string_lossy().into_owned()
 }
@@ -204,6 +222,32 @@ impl Shell {
             })
             .detach();
         }
+    }
+
+    /// Poll the screenshots folder every 2 s and re-read the list when something was added,
+    /// removed or changed (F2 in game, or a file dropped in).
+    fn watch_shots(&mut self, cx: &mut Context<Self>) {
+        self.shots.watching = true;
+        if cfg!(test) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let mut last: Option<(usize, u128)> = None;
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_secs(2)).await;
+                let Ok(dir) = this.read_with(cx, |this, _| this.shots.dir.clone()) else { break };
+                if dir.is_empty() {
+                    continue;
+                }
+                let sig = cx.background_executor().spawn(async move { folder_signature(Path::new(&dir)) }).await;
+                let changed = last.is_some_and(|l| l != sig);
+                last = Some(sig);
+                if changed && this.update(cx, |this, cx| this.refresh_shots(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     fn visible_shots(&self) -> Vec<usize> {
@@ -273,6 +317,9 @@ fn heading(text: String, count: Option<usize>) -> impl IntoElement {
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     if !shell.shots.loaded {
         shell.refresh_shots(cx);
+    }
+    if !shell.shots.watching {
+        shell.watch_shots(cx);
     }
     let now = Local::now();
     let st = &shell.shots;
@@ -520,6 +567,21 @@ mod tests {
         assert_eq!(ensure_thumb(&src, &dir.join("cache"), "big.png-1-2").unwrap(), t, "reused");
         std::fs::write(dir.join("bad.png"), b"nope").unwrap();
         assert!(ensure_thumb(&dir.join("bad.png"), &dir.join("cache"), "bad").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn folder_signature_notices_changes() {
+        let dir = std::env::temp_dir().join(format!("xclient-sig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let empty = folder_signature(&dir);
+        assert_eq!(empty.0, 0);
+        std::fs::write(dir.join("a.png"), b"x").unwrap();
+        let one = folder_signature(&dir);
+        assert_eq!(one.0, 1);
+        assert_ne!(one, empty);
+        assert_eq!(folder_signature(&dir.join("missing")), (0, 0));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
