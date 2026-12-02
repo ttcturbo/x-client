@@ -701,7 +701,9 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("about-head").is_some(), "About drawn");
 
-        // Settings: memory, launch arguments, rename, and the profile buttons.
+        // Settings: memory, launch arguments, rename, and the profile buttons. The page is tall,
+        // so give the window room for hit testing.
+        cx.simulate_resize(gpui::size(px(1280.), px(3000.)));
         shell.update(cx, |s, cx| s.navigate(Page::Settings, cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("settings-page").is_some(), "Settings drawn");
@@ -774,6 +776,30 @@ mod tests {
         let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
         assert_eq!(saved["activeProfileId"], "a");
         shell.read_with(cx, |s, cx| assert_eq!(s.settings.fields[0].read(cx).text(), "-XX:+UseZGC"));
+
+        // Share code: the code shows and copies (publishing itself needs the network); importing
+        // an old XCP1 code makes a new profile with a unique name.
+        shell.update(cx, |s, cx| s.finish_export(Ok("XSH2P".into()), true, "Gamma", cx));
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.status.as_ref(), "Copied XSH2P for Gamma"));
+        assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default(), "XSH2P");
+        assert!(cx.debug_bounds("settings-code").is_some(), "code shown");
+        let b = cx.debug_bounds("settings-show-code").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert!(s.settings.share_code.is_none()));
+        let pack = crate::share::build_pack(&crate::mods::load_state(), 1.0).unwrap();
+        let long = format!("XCP1:{}", base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, pack.to_string()));
+        shell.update(cx, |s, cx| s.settings.import.update(cx, |i, cx| i.set_text(&long, cx)));
+        let b = cx.debug_bounds("settings-import").expect("import drawn");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, cx| {
+            assert_eq!(s.data.profiles.len(), 4);
+            assert_eq!(s.data.profile().name, "Gamma (2)");
+            assert!(s.status.starts_with("Imported \u{201c}Gamma (2)\u{201d}"), "{}", s.status);
+            assert_eq!(s.settings.import.read(cx).text(), "");
+        });
 
         // Logs: lines arrive, the filters narrow them and are remembered, Copy fills the clipboard.
         let nav = cx.debug_bounds("nav-Logs").expect("nav drawn");

@@ -10,6 +10,7 @@ use crate::shell::Shell;
 use crate::theme::*;
 use gpui::{Context, Entity, FontWeight, IntoElement, SharedString, div, prelude::*, px};
 use serde_json::{Value, json};
+use xclient_core::js;
 use std::time::Duration;
 
 pub const MEMORY_OPTIONS: [u32; 6] = [2, 4, 6, 8, 12, 16];
@@ -29,6 +30,11 @@ pub struct SettingsState {
     /// The profile the boxes currently show.
     pub synced: String,
     generation: u64,
+    /// Paste box for "Import a code".
+    pub import: Entity<TextInput>,
+    /// The exported code, while shown.
+    pub share_code: Option<String>,
+    pub share_busy: bool,
 }
 
 impl SettingsState {
@@ -51,7 +57,8 @@ impl SettingsState {
             .detach();
             fields.push(input);
         }
-        Self { rename, fields, synced: String::new(), generation: 0 }
+        let import = cx.new(|cx| TextInput::new("Paste a short code (e.g. XSH3USDLZ02)", cx));
+        Self { rename, fields, synced: String::new(), generation: 0, import, share_code: None, share_busy: false }
     }
 }
 
@@ -186,6 +193,111 @@ impl Shell {
         xclient_core::appearance::save_appearance(&data::app_data(), Some(&json!({ "militaryTime": on })));
         self.logs.military = on;
         self.status = if on { "24-hour clock on".into() } else { "24-hour clock off".into() };
+        cx.notify();
+    }
+
+    /// Copy share code / Show code: publish the active profile, then copy and/or show the code.
+    fn export_code(&mut self, copy: bool, cx: &mut Context<Self>) {
+        if self.settings.share_busy {
+            return;
+        }
+        let Some(pack) = crate::share::build_pack(&crate::mods::load_state(), now_ms()) else { return };
+        self.settings.share_busy = true;
+        cx.notify();
+        let name = self.data.profile().name.clone();
+        if cfg!(test) {
+            return; // tests call finish_export themselves
+        }
+        let body = pack.to_string();
+        cx.spawn(async move |this, cx| {
+            let task = xclient_core::http::runtime().spawn(crate::game::off_thread(
+                move || async move { xclient_core::profile_share::publish_share(Some(&json!({ "body": body }))).await },
+                Err,
+            ));
+            let r = task.await.unwrap_or_else(|e| Err(e.to_string()));
+            let _ = this.update(cx, |this, cx| {
+                let code = match r {
+                    Ok(v) if js::truthy(v.get("ok")) => crate::share::paste_id_to_code(&js::or_empty(v.get("pasteId"))),
+                    Ok(v) => Err(js::or_empty(v.get("message"))),
+                    Err(e) => Err(e),
+                };
+                this.finish_export(code, copy, &name, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn finish_export(&mut self, code: Result<String, String>, copy: bool, name: &str, cx: &mut Context<Self>) {
+        self.settings.share_busy = false;
+        match code {
+            Ok(code) => {
+                if copy {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(code.clone()));
+                    self.status = format!("Copied {code} for {name}").into();
+                } else {
+                    self.status = format!("Code {code} for {name}").into();
+                }
+                self.settings.share_code = Some(code);
+            }
+            Err(e) => {
+                crate::applog::warn(&format!("share export failed: {e}"));
+                self.settings.share_code = None;
+                self.status = "Could not create a short share code. Check your internet and try again.".into();
+            }
+        }
+        cx.notify();
+    }
+
+    fn import_code(&mut self, cx: &mut Context<Self>) {
+        let raw = self.settings.import.read(cx).text().to_string();
+        if raw.trim().is_empty() || self.settings.share_busy {
+            return;
+        }
+        match crate::share::resolve(&raw) {
+            Err(e) => self.status = e.into(),
+            Ok(crate::share::Resolved::Pack(pack)) => self.finish_import(Ok(pack), cx),
+            Ok(crate::share::Resolved::PasteId(id)) => {
+                self.settings.share_busy = true;
+                cx.notify();
+                if cfg!(test) {
+                    return;
+                }
+                cx.spawn(async move |this, cx| {
+                    let task = xclient_core::http::runtime().spawn(crate::game::off_thread(
+                        move || async move { xclient_core::profile_share::fetch_share(Some(&json!({ "pasteId": id }))).await },
+                        Err,
+                    ));
+                    let r = task.await.unwrap_or_else(|e| Err(e.to_string()));
+                    let _ = this.update(cx, |this, cx| {
+                        let pack = match r {
+                            Ok(v) if js::truthy(v.get("ok")) => serde_json::from_str::<Value>(&js::or_empty(v.get("text"))).map_err(|_| "Share code payload is invalid.".to_string()).and_then(|p| crate::share::assert_pack(&p)),
+                            Ok(v) => Err(js::or_empty(v.get("message"))),
+                            Err(e) => Err(e),
+                        };
+                        this.finish_import(pack, cx);
+                    });
+                })
+                .detach();
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn finish_import(&mut self, pack: Result<Value, String>, cx: &mut Context<Self>) {
+        self.settings.share_busy = false;
+        self.status = match pack {
+            Err(e) => e.into(),
+            Ok(pack) => match self.edit_state(|st| crate::share::import_pack(st, &pack, now_ms())) {
+                Ok(Some(got)) => {
+                    self.settings.import.update(cx, |i, cx| i.set_text("", cx));
+                    self.settings.share_code = None;
+                    format!("Imported \u{201c}{}\u{201d} \u{b7} {} item(s){}", got.name, got.items, if got.local_only > 0 { format!(" \u{b7} {} local file(s) may need re-adding", got.local_only) } else { String::new() }).into()
+                }
+                Ok(None) => "Could not import that code".into(),
+                Err(e) => e.into(),
+            },
+        };
+        crate::applog::info(&self.status);
         cx.notify();
     }
 
@@ -334,6 +446,38 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             ),
     );
 
+    // Share profile code
+    let busy = shell.settings.share_busy;
+    let shown = shell.settings.share_code.clone();
+    let mut share_card = card()
+        .child(row_copy(
+            format!("Export \u{201c}{}\u{201d}", profile.name),
+            format!("Includes {owned_count} item{} from this profile. Local files need to be re-added on their PC.", if owned_count == 1 { "" } else { "s" }),
+        ))
+        .child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .child(btn("settings-copy-code".into(), if busy { "Working\u{2026}" } else { "Copy share code" }, true, false).on_click(cx.listener(|this, _, _, cx| this.export_code(true, cx))))
+                .child(btn("settings-show-code".into(), if shown.is_some() { "Hide code" } else { "Show code" }, false, false).on_click(cx.listener(|this, _, _, cx| {
+                    if this.settings.share_code.take().is_some() {
+                        this.status = "Share code hidden".into();
+                        cx.notify();
+                    } else {
+                        this.export_code(false, cx);
+                    }
+                }))),
+        );
+    if let Some(code) = shown {
+        share_card = share_card.child(div().id("settings-code").debug_selector(|| "settings-code".into()).px(px(10.)).py(px(8.)).rounded(px(6.)).bg(bg_void()).border_1().border_color(line()).text_size(px(13.)).child(code));
+    }
+    let share_card = share_card
+        .child(div().h(px(1.)).bg(line_subtle()))
+        .child(row_copy("Import a code", "Creates a new profile and enables the shared mods on it."))
+        .child(shell.settings.import.clone())
+        .child(div().flex().child(btn("settings-import".into(), if busy { "Importing\u{2026}" } else { "Import profile" }, true, false).on_click(cx.listener(|this, _, _, cx| this.import_code(cx)))));
+    let share = section("Share profile code", "Export the active profile as a short code (about 10 to 15 characters) you can send to friends. They paste it here to import your version, loader, RAM, and mods list.").child(share_card);
+
     // Java memory
     let current = profile.memory_gb.round() as u32;
     let mut options: Vec<u32> = MEMORY_OPTIONS.to_vec();
@@ -405,6 +549,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(privacy)
         .child(appearance)
         .child(profiles)
+        .child(share)
         .child(memory)
         .child(launch)
         .child(folder)
