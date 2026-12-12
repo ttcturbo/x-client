@@ -520,6 +520,72 @@ pub fn install(app_data: &str, inbox: Inbox) {
         inbox.lock().unwrap().push(e);
     });
     game_log::set_broadcast(Some(b));
+    let hooks = Arc::new(CommandHooks { app_data: app_data.into() });
+    match xclient_core::game_commands::register(app_data, Arc::new(CommandLauncher), hooks) {
+        Ok(()) => crate::applog::info("game commands: listening for in-game restart"),
+        Err(e) => crate::applog::warn(&format!("game commands: could not listen: {e}")),
+    }
+}
+
+/// The last main-game launch, so "Restart Minecraft" in the game can repeat it.
+static LAST_LAUNCH: Mutex<Option<Value>> = Mutex::new(None);
+
+/// What to launch again on an in-game restart: the last launch from this window, or, when
+/// X Client was reopened while the game kept running, the active profile and account now.
+fn last_launch(app_data: &str) -> Value {
+    if let Some(p) = LAST_LAUNCH.lock().unwrap().clone() {
+        return p;
+    }
+    let state = xclient_core::launcher_store::load_launcher_state(Path::new(app_data)).unwrap_or(Value::Null);
+    play_payload(&state, None)
+}
+
+/// The in-game "Restart" / "Restart and rejoin" buttons (game-command.json) see the game
+/// through game_session.
+struct CommandLauncher;
+
+impl xclient_core::game_commands::Launcher for CommandLauncher {
+    fn is_game_running(&self) -> bool {
+        gs::is_game_running()
+    }
+    fn close_game(&self) {
+        let _ = gs::close_game();
+    }
+    fn is_process_alive(&self, pid: &Value) -> bool {
+        pid.as_f64().is_some_and(|p| p > 0.0 && win32::is_alive(p as u32))
+    }
+    fn get_second_game(&self, pid: &Value) -> Option<Value> {
+        let pid = pid.as_f64().filter(|p| *p > 0.0)? as u32;
+        gs::get_second_game(pid).map(|g| json!({ "name": g.name, "payload": g.payload }))
+    }
+    fn list_second_games(&self) {
+        let _ = gs::list_second_games();
+    }
+}
+
+/// ...and launch it again the way Play does.
+struct CommandHooks {
+    app_data: String,
+}
+
+impl xclient_core::game_commands::Hooks for CommandHooks {
+    fn get_last_launch(&self) -> Value {
+        last_launch(&self.app_data)
+    }
+    fn relaunch(&self, payload: Value) -> xclient_core::game_commands::BoxFuture {
+        let app = self.app_data.clone();
+        Box::pin(async move {
+            let deps = Arc::new(RealDeps { app_data: app.clone(), electron: electron_dir() });
+            Ok(launch_minecraft(app, payload, deps).await)
+        })
+    }
+    fn relaunch_second(&self, payload: Value) -> xclient_core::game_commands::BoxFuture {
+        // launch_minecraft picks main or second game by account, as relaunchSecond does.
+        self.relaunch(payload)
+    }
+    fn log(&self, line: &str, level: &str) {
+        game_log::log(line, level);
+    }
 }
 
 /// The Play button's payload, as src/App.tsx runLaunch builds it from the profile.
@@ -591,6 +657,7 @@ pub async fn launch_minecraft(app_data: String, payload: Value, deps: Arc<RealDe
         "second" => return xclient_core::launch_flow::launch_second_instance(&app_data, &payload, deps.clone()).await,
         _ => {}
     }
+    *LAST_LAUNCH.lock().unwrap() = Some(payload.clone());
     let normalized = match library_sync::normalize_launch_payload(&app_data, &payload) {
         Ok(v) => v,
         Err(e) => return json!({ "ok": false, "running": false, "message": e }),
