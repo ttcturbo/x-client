@@ -152,3 +152,25 @@ pub fn refresh() {
     }
     xclient_core::shortcuts::refresh_shortcuts(&places(), &Links);
 }
+
+/// Explorer with the file selected (Electron's shell.showItemInFolder).
+pub fn show_in_folder(path: &str) {
+    let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{path}")).spawn();
+}
+
+/// Put text on the clipboard from anywhere (Electron's clipboard.writeText), through clip.exe.
+pub fn copy_text(text: &str) {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    if let Ok(mut child) = std::process::Command::new("clip.exe").stdin(std::process::Stdio::piped()).creation_flags(0x0800_0000).spawn() {
+        if let Some(mut stdin) = child.stdin.take() {
+            // clip.exe reads UTF-16 with a BOM as Unicode.
+            let mut bytes = vec![0xff, 0xfe];
+            for u in text.encode_utf16() {
+                bytes.extend_from_slice(&u.to_le_bytes());
+            }
+            let _ = stdin.write_all(&bytes);
+        }
+        let _ = child.wait();
+    }
+}

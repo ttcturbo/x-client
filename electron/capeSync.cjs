@@ -24,7 +24,7 @@ function formatUuid(uuid) {
 }
 
 /**
- * Approved capes only: moderated on exorcism.site (capeReview.cjs). Hyphenated UUID to match
+ * Approved capes only: moderated on xrcsm.online (capeReview.cjs). Hyphenated UUID to match
  * Cape Provider `$id` (do NOT use $idNoHyphen: that mod replaces `$id` first and corrupts it).
  */
 function publicCapeUrl(uuid) {
@@ -170,7 +170,7 @@ function publicPresenceUrl(uuid) {
   return key ? `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${key}` : '';
 }
 
-const PRESENCE_API = process.env.XCLIENT_PRESENCE_API || 'https://exorcism.site/xclient/presence';
+const PRESENCE_API = process.env.XCLIENT_PRESENCE_API || 'https://xrcsm.online/xclient/presence';
 
 /** Random key for this install; the site lets only it refresh or remove this player's X. */
 function presenceInstallKey(app) {
@@ -191,7 +191,7 @@ function presenceInstallKey(app) {
   return key;
 }
 
-/** Tell exorcism.site this player is on X Client (or no longer is). No shared upload key needed. */
+/** Tell xrcsm.online this player is on X Client (or no longer is). No shared upload key needed. */
 async function sitePresence(app, uuid, method = 'POST') {
   const id = formatUuid(uuid);
   if (!id) return { ok: false, status: 0 };

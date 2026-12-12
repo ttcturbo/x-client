@@ -64,7 +64,10 @@ function javaSources() {
   const over = path.join(versionOverlay, 'java');
   const byRel = new Map(listJava(base).map((f) => [path.relative(base, f), f]));
   if (fs.existsSync(over)) for (const f of listJava(over)) byRel.set(path.relative(over, f), f);
-  return [...byRel.values()];
+  // compile-only stand-ins for other mods' classes (removed from the jar below)
+  const stubs = path.join(root, "src/stubs/java");
+  const stubFiles = fs.existsSync(stubs) ? listJava(stubs) : [];
+  return [...byRel.values(), ...stubFiles];
 }
 
 const bin = findJdkBin();
@@ -90,6 +93,8 @@ if (fs.existsSync(path.join(versionOverlay, 'resources'))) {
   fs.writeFileSync(modJson, JSON.stringify(json, null, 2));
 })();
 
+// The stand-ins must not ship: the real classes come from those mods.
+for (const d of ["net/talkbubbles"]) fs.rmSync(path.join(outDir, d), { recursive: true, force: true });
 const zip = new AdmZip();
 zip.addLocalFolder(outDir);
 zip.addLocalFolder(resDir);

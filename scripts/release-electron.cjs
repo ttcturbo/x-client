@@ -1,5 +1,5 @@
 /**
- * Publish a new X Client build to exorcism.site/xclient.
+ * Publish a new X Client build to xrcsm.online/xclient.
  *
  *   node scripts/release.cjs            bump the patch version, build, upload
  *   node scripts/release.cjs --no-bump  publish the current version as-is
@@ -77,4 +77,4 @@ try {
   console.warn(`(Could not refresh build/X-Client.exe: ${err.code || err.message}. Close X Client to update it.)`);
 }
 console.log(`\nPublished X Client ${version} · ${(buf.length / 1048576).toFixed(1)} MB · sha256 ${sha256}`);
-console.log('https://exorcism.site/xclient');
+console.log('https://xrcsm.online/xclient');

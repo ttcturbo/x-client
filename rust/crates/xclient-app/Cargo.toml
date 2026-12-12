@@ -6,7 +6,8 @@ edition = "2024"
 [dependencies]
 chrono = "0.4"
 base64 = "0.22"
-gpui = "0.2.2"
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
+resvg = { version = "0.45.1", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 regex = "1.13.2"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
@@ -16,7 +17,7 @@ wry = "0.58.2"
 xclient-core = { version = "0.1.0", path = "../xclient-core" }
 
 [dev-dependencies]
-gpui = { version = "0.2.2", features = ["test-support"] }
+gpui = { version = "0.2.2", default-features = false, features = ["font-kit", "test-support"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi", "Win32_System_Console"] }

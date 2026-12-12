@@ -1,4 +1,4 @@
-//! Self-update of the packaged exe: the core's AppUpdate against exorcism.site/xclient/latest.json
+//! Self-update of the packaged exe: the core's AppUpdate against xrcsm.online/xclient/latest.json
 //! (checks 8 s after start and every 6 hours; stages the new exe next to this one, verified by
 //! SHA-256; a hidden PowerShell swaps it in after X Client closes).
 

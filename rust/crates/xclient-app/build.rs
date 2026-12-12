@@ -25,8 +25,31 @@ fn main() {
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let rc = out.join("xclient.rc");
-        let icon = manifest.join("../../icon.ico").canonicalize().unwrap_or_default();
-        std::fs::write(&rc, format!("1 ICON \"{}\"\n", icon.display().to_string().trim_start_matches(r"\\?\").replace('\\', "/"))).unwrap();
-        let _ = embed_resource::compile(&rc, embed_resource::NONE);
+        // GPUI's own manifest resource is turned off (Cargo.toml) because the linker keeps only one
+        // resource file: this one carries the icon and the same DPI / common-controls manifest.
+        let path = |p: &str| {
+            let f = manifest.join(p).canonicalize().unwrap();
+            println!("cargo:rerun-if-changed={}", f.display());
+            f.display().to_string().trim_start_matches(r"\\?\").replace('\\', "/")
+        };
+        let (icon, xml) = (path("../../../resources/icon.ico"), path("xclient.manifest.xml"));
+        // Version info: Windows names the app "X Client" from FileDescription in the taskbar,
+        // its pin and Task Manager (without it, the bare file name shows).
+        let mut n = version.split('.').map(|p| p.parse::<u16>().unwrap_or(0)).chain(std::iter::repeat(0));
+        let nums = format!("{},{},{},0", n.next().unwrap(), n.next().unwrap(), n.next().unwrap());
+        let info = format!(
+            "1 VERSIONINFO\nFILEVERSION {nums}\nPRODUCTVERSION {nums}\nFILEOS 0x40004\nFILETYPE 0x1\n\
+             BEGIN\n BLOCK \"StringFileInfo\"\n BEGIN\n  BLOCK \"040904b0\"\n  BEGIN\n\
+             \x20  VALUE \"CompanyName\", \"X Client\"\n\
+             \x20  VALUE \"FileDescription\", \"X Client\"\n\
+             \x20  VALUE \"FileVersion\", \"{version}\"\n\
+             \x20  VALUE \"InternalName\", \"X-Client\"\n\
+             \x20  VALUE \"OriginalFilename\", \"X-Client.exe\"\n\
+             \x20  VALUE \"ProductName\", \"X Client\"\n\
+             \x20  VALUE \"ProductVersion\", \"{version}\"\n\
+             \x20 END\n END\n BLOCK \"VarFileInfo\"\n BEGIN\n  VALUE \"Translation\", 0x409, 1200\n END\nEND\n"
+        );
+        std::fs::write(&rc, format!("1 ICON \"{icon}\"\n1 24 \"{xml}\"\n{info}")).unwrap();
+        embed_resource::compile(&rc, embed_resource::NONE).manifest_required().unwrap();
     }
 }

@@ -6,7 +6,7 @@ use crate::library;
 use crate::mods::btn;
 use crate::shell::{Page, Shell};
 use crate::theme::*;
-use gpui::{ClipboardItem, Context, FontWeight, IntoElement, div, prelude::*, px};
+use gpui::{ClipboardItem, Context, FontWeight, IntoElement, div, prelude::*};
 use serde_json::Value;
 use xclient_core::js;
 
@@ -114,7 +114,7 @@ impl Shell {
                             continue;
                         }
                         let title = [js::or_empty(inst.get("title")), js::or_empty(inst.get("slug")), js::or_empty(inst.get("modId"))].into_iter().find(|s| !s.is_empty()).unwrap_or_default();
-                        let m = crate::browse::CatalogMod { id: format!("mr-{pid}"), slug: { let s = js::or_empty(inst.get("slug")); if s.is_empty() { pid.clone() } else { s } }, title, description: "Required dependency".into(), source: "modrinth".into(), kind: "mod".into(), categories: vec![], downloads: 0.0, versions: vec![p.mc_version.clone()], loaders: vec![p.loader.clone()], client_side: "required".into() };
+                        let m = crate::browse::CatalogMod { id: format!("mr-{pid}"), slug: { let s = js::or_empty(inst.get("slug")); if s.is_empty() { pid.clone() } else { s } }, title, description: "Required dependency".into(), source: "modrinth".into(), kind: "mod".into(), categories: vec![], downloads: 0.0, versions: vec![p.mc_version.clone()], loaders: vec![p.loader.clone()], client_side: "required".into(), icon_url: String::new() };
                         this.install_catalog_mod(m, cx);
                     }
                     if res["ok"] == Value::Bool(true) || !installed.is_empty() {

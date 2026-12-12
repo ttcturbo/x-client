@@ -143,6 +143,11 @@ impl Shell {
 
     /// Play (or sign in first), as runLaunch does.
     pub fn play(&mut self, cx: &mut Context<Self>) {
+        self.play_join(None, cx)
+    }
+
+    /// Play, and with a server, join it straight away (PlayHub's onJoinServer).
+    pub fn play_join(&mut self, server: Option<(String, String)>, cx: &mut Context<Self>) {
         if self.launching {
             return;
         }
@@ -154,7 +159,11 @@ impl Shell {
         }
         let dir = data::app_data();
         let state = xclient_core::launcher_store::load_launcher_state(&dir).unwrap_or(Value::Null);
-        let payload = game::play_payload(&state, None);
+        let mut payload = game::play_payload(&state, None);
+        if let Some((ip, name)) = server {
+            payload["serverAddress"] = json!(ip);
+            payload["serverName"] = json!(name);
+        }
         let p = self.data.profile().clone();
         self.launching = true;
         self.logs.crashed = false;

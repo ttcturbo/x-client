@@ -9,7 +9,8 @@ use crate::library;
 use crate::mods::{btn, note};
 use crate::shell::Shell;
 use crate::theme::*;
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px};
+use crate::ui::DISPLAY;
+use gpui::{Context, FontWeight, IntoElement, ObjectFit, SharedString, div, img, prelude::*, relative, rgb, rgba};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -99,6 +100,8 @@ pub struct CatalogMod {
     pub versions: Vec<String>,
     pub loaders: Vec<String>,
     pub client_side: String,
+    /// Modrinth icon_url (empty: the initial is shown).
+    pub icon_url: String,
 }
 
 fn strings(v: Option<&Value>) -> Vec<String> {
@@ -122,6 +125,7 @@ static CURATED: LazyLock<Vec<CatalogMod>> = LazyLock::new(|| {
                     versions: strings(m.get("versions")),
                     loaders: strings(m.get("loaders")),
                     client_side: js::or_empty(m.get("clientSide")),
+                    icon_url: js::or_empty(m.get("iconUrl")),
                 })
                 .collect()
         })
@@ -227,6 +231,7 @@ fn hit_to_mod(h: &Value, resource_pack: bool, version: &str) -> CatalogMod {
         versions: if versions.is_empty() { vec![version.to_string()] } else { versions },
         loaders: if resource_pack { vec![] } else { cats.into_iter().filter(|c| ["fabric", "forge", "neoforge", "quilt", "liteloader"].contains(&c.as_str())).collect() },
         client_side: Some(js::or_empty(h.get("client_side"))).filter(|s| !s.is_empty()).unwrap_or("optional".into()),
+        icon_url: js::or_empty(h.get("icon_url")),
     }
 }
 
@@ -457,21 +462,54 @@ async fn fetch(url: String) -> Result<(Vec<Value>, usize), String> {
     Ok((hits, js::to_number(v.get("total_hits")) as usize))
 }
 
-fn chip(id: String, label: &str, active: bool) -> gpui::Stateful<gpui::Div> {
+/// index.css `.chip` (+ `.chip.source-*.active`, `.chip-resourcepack`).
+fn chip(id: String, label: &str, active: bool, source: &str, resource_pack: bool, shrink: bool) -> gpui::Stateful<gpui::Div> {
     let sel = id.clone();
+    // A shrunk flex item breaks at its min-content width: pack words no wider than the longest one.
+    let longest = if shrink { label.split(' ').map(|w| w.chars().count()).max().unwrap_or(0) } else { usize::MAX };
+    let mut lines: Vec<String> = vec![];
+    for w in label.split(' ') {
+        match lines.last_mut() {
+            Some(l) if l.chars().count() + 1 + w.chars().count() <= longest => {
+                l.push(' ');
+                l.push_str(w);
+            }
+            _ => lines.push(w.to_string()),
+        }
+    }
+    let (fill, ink) = match source {
+        _ if resource_pack => (rgb(0xd97706), rgb(0x1a1205)),
+        "modrinth" => (rgb(0x1aa35a), rgb(0x04140a)),
+        "curseforge" => (rgb(0xe85d04), rgb(0xffffff)),
+        "fabric" => (rgb(0xc4a484), rgb(0x1a120c)),
+        _ => (accent(), on_accent()),
+    };
     div()
         .id(SharedString::from(id))
         .debug_selector(move || sel.clone())
         .flex_none()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
         .px(px(12.))
-        .py(px(5.))
-        .rounded_full()
-        .text_size(px(12.))
+        .py(px(6.))
+        .rounded(px(R_SM))
+        .text_size(crate::ui::rem(0.78))
+        .line_height(crate::ui::rem(1.1))
         .cursor_pointer()
         .border_1()
-        .when(active, |d| d.bg(accent_soft()).border_color(accent()).text_color(text()))
-        .when(!active, |d| d.border_color(line()).text_color(text_dim()).hover(|s| s.bg(bg_hover())))
-        .child(label.to_string())
+        .when(active, |d| d.bg(fill).border_color(gpui::transparent_black()).text_color(ink).font_weight(FontWeight::SEMIBOLD))
+        .when(!active && resource_pack, |d| d.bg(bg_panel()).border_color(rgba(0xfbbf2459)).text_color(rgb(0xfbbf24)).font_weight(FontWeight::MEDIUM))
+        .when(!active && !resource_pack, |d| d.bg(bg_panel()).border_color(line()).text_color(text_dim()).font_weight(FontWeight::MEDIUM).hover(|s| s.border_color(line_strong()).bg(bg_elevated()).text_color(text())))
+        .children(lines.into_iter().map(|l| div().whitespace_nowrap().child(l)))
+}
+
+/// `.mod-grid`'s `repeat(auto-fill, minmax(280px, 1fr))` with a 12px gap: (columns, card width).
+fn grid_cols(shell: &Shell) -> (usize, f32) {
+    let inner = shell.viewport.0 / ui_scale() - SIDEBAR_W - 41.0;
+    let cols = (((inner + 12.0) / 292.0).floor() as usize).max(1);
+    (cols, ((inner - 12.0 * (cols as f32 - 1.0)) / cols as f32).floor())
 }
 
 /// The mods this page lists (curated entries first on All Sources, then Modrinth's).
@@ -501,32 +539,35 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         let id = p.id.clone();
         shell.mods.items(&id).into_iter().map(|i| i.id).collect()
     };
+    let (cols, card_w) = grid_cols(shell);
+    let mods = listed(&shell.browse, &p.mc_version, &p.loader, &query);
+    shell.ensure_images(mods.iter().map(|m| m.icon_url.clone()).collect(), 80, cx);
+    let icons = &shell.mods.icons;
     let b = &shell.browse;
     let rp = b.browsing_resource_packs();
-    let mods = listed(b, &p.mc_version, &p.loader, &query);
 
-    let mut sources = div().flex().flex_wrap().gap(px(8.));
+    let mut sources = div().flex().flex_wrap().gap(px(6.)).mb(px(14.));
     for s in Source::ALL {
-        sources = sources.child(chip(format!("source-{}", s.key()), s.label(), b.source == s).on_click(cx.listener(move |this, _, _, cx| {
+        sources = sources.child(chip(format!("source-{}", s.key()), s.label(), b.source == s, s.key(), false, false).on_click(cx.listener(move |this, _, _, cx| {
             this.browse.source = s;
             this.browse.category = None;
             cx.notify();
         })));
     }
-    let mut cats = div().flex().flex_wrap().gap(px(8.));
-    cats = cats.child(chip("cat-all".into(), "All categories", b.category.is_none()).on_click(cx.listener(|this, _, _, cx| {
+    let mut cats = div().id("cat-scroll").flex().gap(px(6.)).pb(px(10.)).mb(px(14.)).overflow_x_scroll();
+    cats = cats.child(chip("cat-all".into(), "All categories", b.category.is_none(), "", false, true).on_click(cx.listener(|this, _, _, cx| {
         this.browse.category = None;
         cx.notify();
     })));
     for c in b.visible_categories() {
         let id = c.id;
-        cats = cats.child(chip(format!("cat-{id}"), c.label, b.category == Some(id)).on_click(cx.listener(move |this, _, _, cx| {
+        cats = cats.child(chip(format!("cat-{id}"), c.label, b.category == Some(id), c.source, c.resource_pack, true).on_click(cx.listener(move |this, _, _, cx| {
             this.browse.category = Some(id);
             cx.notify();
         })));
     }
 
-    let mut page = div().flex().flex_col().gap(px(12.)).child(sources).child(cats);
+    let mut page = div().flex().flex_col().child(sources).child(cats);
     if !rp {
         for (id, title, re, desc) in OPTIMIZERS {
             if !regex::Regex::new(re).map(|r| r.is_match(&query)).unwrap_or(false) {
@@ -539,6 +580,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .items_center()
                     .gap(px(12.))
                     .p(px(12.))
+                    .mb(px(14.))
                     .rounded(px(10.))
                     .bg(accent_soft())
                     .border_1()
@@ -565,10 +607,10 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         }
     }
     if b.loading {
-        page = page.child(note(if rp { "Fetching resource packs from Modrinth\u{2026}" } else { "Fetching client-sided mods from Modrinth\u{2026}" }));
+        page = page.child(div().mb(px(12.)).child(note(if rp { "Fetching resource packs from Modrinth\u{2026}" } else { "Fetching client-sided mods from Modrinth\u{2026}" })));
     }
     if !b.error.is_empty() {
-        page = page.child(div().px(px(12.)).py(px(8.)).rounded(px(8.)).border_1().border_color(danger()).text_size(px(12.)).text_color(danger()).child(b.error.clone()));
+        page = page.child(div().mb(px(12.)).px(px(12.)).py(px(8.)).rounded(px(8.)).border_1().border_color(danger()).text_size(px(12.)).text_color(danger()).child(b.error.clone()));
     }
     if !b.loading && mods.is_empty() {
         return page.child(div().p(px(24.)).text_size(px(13.)).text_color(text_mute()).child(if rp {
@@ -578,79 +620,135 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         }));
     }
     let item_label = if rp { "resource packs" } else { "client-sided mods" };
-    page = page.child(note(format!(
+    page = page.child(div().mb(px(12.)).child(note(format!(
         "Showing {} of {} {item_label} \u{b7} {}{}{}",
         mods.len(),
         b.total.max(mods.len()),
         p.mc_version,
         if rp { String::new() } else { format!(" \u{b7} {}", p.loader) },
         if rp { " \u{b7} Resource Packs category only" } else { "" }
-    )));
+    ))));
 
-    let mut grid = div().flex().flex_wrap().gap(px(10.));
+    // ModCard.tsx: icon + title / 2-line description, tags, then downloads and Install.
+    let meta_w = card_w - 32.0 - 48.0 - 12.0;
+    let mut cards: Vec<gpui::AnyElement> = vec![];
     for (n, m) in mods.iter().enumerate() {
         let is_installed = installed.contains(&m.id);
         let working = b.installing.contains(&m.id);
         let initial = m.title.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
         let (inst, uninst_id, info_mod) = (m.clone(), m.id.clone(), m.clone());
-        let mut tags = div().flex().flex_wrap().gap(px(4.)).child(tag(&m.source));
-        tags = tags.child(tag(&if m.kind == "resourcepack" { "resource pack".to_string() } else { format!("client \u{b7} {}", m.client_side) }));
+        let mut tags = div().flex().flex_wrap().content_start().gap(px(5.)).h(px(48.)).overflow_hidden().flex_none().child(tag(&m.source, &m.source));
+        tags = tags.child(tag(&if m.kind == "resourcepack" { "resource pack".to_string() } else { format!("client \u{b7} {}", m.client_side) }, ""));
         for l in m.loaders.iter().take(2) {
-            tags = tags.child(tag(l));
+            tags = tags.child(tag(l, ""));
         }
-        grid = grid.child(
+        let icon = match icons.get(&m.icon_url).cloned().flatten() {
+            Some(p) => div().size(px(48.)).flex_none().rounded(px(R_SM)).overflow_hidden().border_1().border_color(line()).bg(bg_elevated()).child(img(p).size_full().object_fit(ObjectFit::Cover)),
+            None => div()
+                .size(px(48.))
+                .flex_none()
+                .rounded(px(R_SM))
+                .border_1()
+                .border_color(line_accent())
+                .bg(accent_a(0.10))
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(DISPLAY)
+                .font_weight(FontWeight::BOLD)
+                .text_size(crate::ui::rem(1.05))
+                .text_color(accent_bright())
+                .child(initial),
+        };
+        cards.push(
             div()
                 .id(SharedString::from(format!("mod-card-{n}")))
-                .w(px(270.))
+                .debug_selector(move || format!("mod-info-{n}"))
+                .group("mod-card")
+                .w(px(card_w))
+                .min_h(px(168.))
                 .flex_none()
                 .flex()
                 .flex_col()
                 .gap(px(10.))
-                .p(px(12.))
-                .rounded(px(10.))
+                .p(px(15.))
+                .rounded(px(R_MD))
                 .bg(bg_panel())
                 .border_1()
-                .border_color(line_subtle())
+                .border_color(line())
+                .overflow_hidden()
+                .cursor_pointer()
+                .hover(|s| s.bg(bg_elevated()).border_color(accent_a(0.4)))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_detail(info_mod.clone(), cx)))
                 .child(
-                    div()
-                        .id(SharedString::from(format!("mod-info-{n}")))
-                        .debug_selector(move || format!("mod-info-{n}"))
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| this.open_detail(info_mod.clone(), cx)))
-                        .flex()
-                        .gap(px(10.))
-                        .child(div().size(px(48.)).flex_none().rounded(px(8.)).bg(bg_elevated()).flex().items_center().justify_center().text_size(px(18.)).font_weight(FontWeight::BOLD).text_color(text_dim()).child(initial))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.))
-                                .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).truncate().child(m.title.clone()))
-                                .child(div().text_size(px(11.)).text_color(text_mute()).max_h(px(30.)).overflow_hidden().child(m.description.clone())),
-                        ),
+                    div().flex().gap(px(12.)).flex_none().child(icon).child(
+                        div()
+                            .w(px(meta_w))
+                            .flex_none()
+                            .overflow_hidden()
+                            .flex()
+                            .flex_col()
+                            .child(div().mb(px(4.)).text_size(crate::ui::rem(0.94)).line_height(relative(1.25)).font_weight(FontWeight::SEMIBOLD).text_color(text()).truncate().child(m.title.clone()))
+                            .child(div().text_size(crate::ui::rem(0.78)).line_height(relative(1.42)).h(crate::ui::rem(0.78 * 1.42 * 2.0)).overflow_hidden().text_color(text_dim()).child(m.description.clone())),
+                    ),
                 )
                 .child(tags)
                 .child(
                     div()
+                        .pt(px(10.))
+                        .border_t_1()
+                        .border_color(line_subtle())
                         .flex()
+                        .flex_none()
                         .items_center()
                         .justify_between()
-                        .child(note(format!("{} downloads", format_downloads(m.downloads))))
+                        .gap(px(8.))
+                        .child(div().min_w_0().text_size(crate::ui::rem(0.72)).text_color(text_mute()).truncate().child(format!("{} downloads", format_downloads(m.downloads))))
                         .child(if is_installed {
-                            btn(format!("uninstall-{n}").into(), "Installed \u{2713}", true, false).on_click(cx.listener(move |this, _, _, cx| this.remove_mod(&uninst_id, cx)))
+                            div()
+                                .id(SharedString::from(format!("uninstall-{n}")))
+                                .debug_selector(move || format!("uninstall-{n}"))
+                                .flex_none()
+                                .px(px(14.))
+                                .py(px(6.))
+                                .rounded(px(R_SM))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(crate::ui::rem(0.8))
+                                .line_height(crate::ui::rem(1.0))
+                                .whitespace_nowrap()
+                                .cursor_pointer()
+                                .bg(alpha(success(), 0.14))
+                                .text_color(success())
+                                .border_1()
+                                .border_color(alpha(success(), 0.34))
+                                .hover(|s| s.bg(alpha(success(), 0.22)))
+                                .child("Installed \u{2713}")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.remove_mod(&uninst_id, cx)
+                                }))
                         } else {
                             btn(format!("install-{n}").into(), if working { "Installing\u{2026}" } else { "Install" }, true, false)
                                 .when(working, |d| d.opacity(0.6))
                                 .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
                                     if !this.browse.installing.contains(&inst.id) {
                                         this.install_catalog_mod(inst.clone(), cx)
                                     }
                                 }))
                         }),
-                ),
+                )
+                .into_any_element(),
         );
+    }
+    let mut grid = div().flex().flex_col().gap(px(12.)).w_full();
+    let mut it = cards.into_iter().peekable();
+    while it.peek().is_some() {
+        let mut row = div().flex().gap(px(12.));
+        for c in it.by_ref().take(cols) {
+            row = row.child(c);
+        }
+        grid = grid.child(row);
     }
     page = page.child(grid);
     if !b.loading && b.mods.len() < b.total {
@@ -670,8 +768,29 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     page
 }
 
-fn tag(text: &str) -> impl IntoElement {
-    div().px(px(6.)).py(px(1.)).rounded(px(4.)).border_1().border_color(line()).text_size(px(10.)).text_color(text_dim()).child(text.to_string())
+/// `.tag` (+ `.tag.mr` / `.cf` / `.fb` / `.local` by source).
+pub(crate) fn tag(text: &str, source: &str) -> impl IntoElement {
+    let (bg, ink, border) = match source {
+        "modrinth" => (rgba(0x1bd96a1c), rgb(0x4ade80), rgba(0x1bd96a38)),
+        "curseforge" => (rgba(0xf164361f), rgb(0xfb923c), rgba(0xf164363d)),
+        "fabric" => (rgba(0xdbb69b1c), rgb(0xe8d0bc), rgba(0xdbb69b38)),
+        "local" => (accent_soft(), accent_bright(), line_accent()),
+        _ => (rgba(0xffffff0e), text_dim(), line_subtle()),
+    };
+    div()
+        .flex_none()
+        .px(px(7.))
+        .py(px(3.))
+        .rounded(px(R_XS))
+        .border_1()
+        .border_color(border)
+        .bg(bg)
+        .text_size(crate::ui::rem(0.74))
+        .line_height(relative(1.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(ink)
+        .whitespace_nowrap()
+        .child(text.to_string())
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 /**
- * exorcism.site/xclient: X Client download page and release feed.
+ * xrcsm.online/xclient: X Client download page and release feed.
  *
  *   /xclient               download page (always the newest build)
  *   /xclient/download      the newest X-Client.exe
@@ -157,17 +157,17 @@ function page(rel) {
 <link rel="icon" href="${BASE}/logo.png?v=2">
 <meta name="theme-color" content="#a855f7">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="exorcism.site">
+<meta property="og:site_name" content="xrcsm.online">
 <meta property="og:title" content="X Client">
 <meta property="og:description" content="Out now in beta, and free while it is. A Minecraft client with a HUD, a mod menu (Right Shift), capes, skins and way better FPS.">
-<meta property="og:url" content="https://exorcism.site${BASE}">
-<meta property="og:image" content="https://exorcism.site${BASE}/logo.png?v=2">
+<meta property="og:url" content="https://xrcsm.online${BASE}">
+<meta property="og:image" content="https://xrcsm.online${BASE}/logo.png?v=2">
 <meta property="og:image:width" content="192">
 <meta property="og:image:height" content="192">
 <meta property="og:image:alt" content="X Client logo">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="X Client">
-<meta name="twitter:image" content="https://exorcism.site${BASE}/logo.png?v=2">
+<meta name="twitter:image" content="https://xrcsm.online${BASE}/logo.png?v=2">
 <style>
   :root { --bg:#08080b; --panel:#121218; --line:#ffffff14; --text:#f4f4f7; --mute:#8e8e9a; --accent:#a855f7; --accent2:#c084fc; }
   * { box-sizing: border-box; }

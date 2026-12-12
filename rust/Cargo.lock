@@ -8635,6 +8635,7 @@ dependencies = [
  "gpui",
  "image",
  "regex",
+ "resvg",
  "serde_json",
  "tao",
  "tokio",

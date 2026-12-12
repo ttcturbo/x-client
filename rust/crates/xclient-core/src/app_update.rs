@@ -1,6 +1,6 @@
 //! Port of electron/appUpdate.cjs: self-update for the portable X-Client.exe.
 //!
-//! On start (packaged portable builds only) the release feed at exorcism.site/xclient/latest.json
+//! On start (packaged portable builds only) the release feed at xrcsm.online/xclient/latest.json
 //! is read. When it lists a newer version, the new exe is downloaded next to the running one in
 //! the background and checked against its SHA-256. When X Client closes, a tiny hidden
 //! PowerShell script waits for it to exit, swaps the file in place and (if asked) starts the new
@@ -14,7 +14,7 @@ use crate::mod_menu::{TimerFn, TimerId};
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, Mutex, Weak};
 
-pub const DEFAULT_FEED_URL: &str = "https://exorcism.site/xclient/latest.json";
+pub const DEFAULT_FEED_URL: &str = "https://xrcsm.online/xclient/latest.json";
 pub const CHECK_EVERY_MS: u64 = 6 * 60 * 60 * 1000;
 const UA: &str = "X-Client-Updater";
 

@@ -28,7 +28,9 @@
 import { PLAYER_CERTIFICATE_KEYS } from './mojangKeys.js';
 import { GALLERY_CAPES } from './galleryCapes.js';
 
-const ORIGIN = 'https://exorcism.site';
+const ORIGIN = 'https://xrcsm.online';
+// The old domain stays accepted for admin form posts while it still points here.
+const ORIGINS = [ORIGIN, 'https://exorcism.site'];
 const BASE = '/xclient';
 const ADMIN = BASE + '/admin';
 const REDIRECT_URI = ORIGIN + ADMIN + '/callback';
@@ -693,7 +695,7 @@ async function currentModerator(request, env) {
 function sameOrigin(request) {
   const origin = request.headers.get('origin');
   const site = request.headers.get('sec-fetch-site');
-  if (origin && origin !== 'null') return origin === ORIGIN && (!site || site === 'same-origin');
+  if (origin && origin !== 'null') return ORIGINS.includes(origin) && (!site || site === 'same-origin');
   return site === 'same-origin';
 }
 

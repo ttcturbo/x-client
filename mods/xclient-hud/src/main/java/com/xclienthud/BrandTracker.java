@@ -22,8 +22,8 @@ import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
 public final class BrandTracker {
-   /** Batch lookup on exorcism.site: POST {"uuids":[...]} → {"online":[...]}. */
-   private static final String CHECK_URL = "https://exorcism.site/xclient/presence/check";
+   /** Batch lookup on xrcsm.online: POST {"uuids":[...]} → {"online":[...]}. */
+   private static final String CHECK_URL = "https://xrcsm.online/xclient/presence/check";
    private static final long ANNOUNCE_MS = 15000L;
    private static final long PRESENCE_POLL_MS = 20000L;
    /** A player who isn't on X Client is asked about again at most once a minute. */

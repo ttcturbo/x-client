@@ -1,37 +1,79 @@
-//! Colours and sizes from src/styles/tokens.css (the default purple accent).
+//! Colours and sizes from src/styles/tokens.css with the src/styles/handmade.css overrides
+//! (flat colours, sharp corners), and the UI scale from Settings (appearance.json uiScale).
 
-use gpui::{Hsla, Rgba, rgb, rgba};
+use gpui::{Hsla, Pixels, Rgba, rgb, rgba};
 use std::sync::atomic::{AtomicU32, Ordering};
+
+/// The UI scale as f32 bits (1.0 = 100%). The React app scales its whole page with a CSS
+/// transform; here every size goes through `px`, which applies it.
+static SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+pub fn ui_scale() -> f32 {
+    f32::from_bits(SCALE.load(Ordering::Relaxed))
+}
+
+/// Settings' range is 75..=125 percent.
+pub fn set_ui_scale(pct: f64) {
+    let s = (pct.clamp(75.0, 125.0) / 100.0) as f32;
+    SCALE.store(s.to_bits(), Ordering::Relaxed);
+}
+
+/// A CSS pixel at the current UI scale.
+pub fn px(v: f32) -> Pixels {
+    gpui::px(v * ui_scale())
+}
+
+/// handmade.css radii: --radius-xs 2, --radius-sm / --radius 3, --radius-md / -lg 4, --radius-xl 5.
+pub const R_XS: f32 = 2.;
+pub const R_SM: f32 = 3.;
+pub const R_MD: f32 = 4.;
+pub const R_XL: f32 = 5.;
 
 pub const SIDEBAR_W: f32 = 228.;
 pub const TITLEBAR_H: f32 = 36.;
 
 pub fn bg_void() -> Rgba {
-    rgb(0x08080a)
+    rgb(0x0a0a0b)
 }
 pub fn bg_deep() -> Rgba {
-    rgb(0x0b0b0e)
+    rgb(0x0d0d0e)
 }
 pub fn bg_base() -> Rgba {
-    rgb(0x0d0d11)
+    rgb(0x101011)
 }
 pub fn bg_panel() -> Rgba {
-    rgb(0x121216)
+    rgb(0x141415)
 }
 pub fn bg_elevated() -> Rgba {
-    rgb(0x18181d)
+    rgb(0x1b1b1d)
 }
 pub fn bg_hover() -> Rgba {
-    rgb(0x212128)
+    rgb(0x242427)
 }
 pub fn line_subtle() -> Rgba {
-    rgba(0xffffff0e)
+    rgb(0x1d1d20)
 }
 pub fn line() -> Rgba {
-    rgba(0xffffff17)
+    rgb(0x27272b)
 }
 pub fn line_strong() -> Rgba {
-    rgba(0xffffff29)
+    rgb(0x3a3a40)
+}
+/// --accent-deep: the accent mixed 28% toward black (appearance.ts mixes for custom accents).
+pub fn accent_deep() -> Rgba {
+    let (r, g, b) = accent_rgb();
+    let m = |c: u32| (c as f32 * 0.72).round() as u32;
+    rgb((m(r) << 16) | (m(g) << 8) | m(b))
+}
+/// The accent as 0xRRGGBB.
+pub fn accent_hex() -> u32 {
+    ACCENT.load(Ordering::Relaxed)
+}
+pub fn success() -> Rgba {
+    rgb(0x34d399)
+}
+pub fn warning() -> Rgba {
+    rgb(0xfbbf24)
 }
 /// The accent colour (0xRRGGBB), changed from Settings; the launcher reads it on every draw.
 static ACCENT: AtomicU32 = AtomicU32::new(0xa855f7);
@@ -61,7 +103,7 @@ pub fn accent_bright() -> Rgba {
     rgb((m(r) << 16) | (m(g) << 8) | m(b))
 }
 pub fn accent_soft() -> Rgba {
-    rgba((ACCENT.load(Ordering::Relaxed) << 8) | 0x21)
+    rgba((ACCENT.load(Ordering::Relaxed) << 8) | 0x24)
 }
 /// Ink on a filled accent surface: black on light accents, white otherwise.
 pub fn on_accent() -> Rgba {
@@ -110,4 +152,19 @@ mod hsl_tests {
         assert_eq!(hsl_hex(120.0, 1.0, 0.5), "#00ff00");
         assert_eq!(hsl_hex(240.0, 1.0, 0.5), "#0000ff");
     }
+}
+
+/// --line-accent: the accent at 45%.
+pub fn line_accent() -> Rgba {
+    rgba((ACCENT.load(Ordering::Relaxed) << 8) | 0x73)
+}
+
+/// The accent at any alpha (0..1).
+pub fn accent_a(a: f32) -> Rgba {
+    rgba((ACCENT.load(Ordering::Relaxed) << 8) | ((a.clamp(0.0, 1.0) * 255.0).round() as u32))
+}
+
+/// Any colour at a CSS opacity (multiplies its alpha).
+pub fn alpha(c: Rgba, a: f32) -> Rgba {
+    Rgba { a: c.a * a, ..c }
 }

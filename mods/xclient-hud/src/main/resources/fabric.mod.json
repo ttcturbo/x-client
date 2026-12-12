@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "xclienthud",
-  "version": "1.6.37",
+  "version": "1.6.41",
   "name": "X Client HUD",
   "description": "In-game HUD for X Client (overlay-styled panels, draggable layout, vanilla potion icons).",
   "authors": ["X Client"],
@@ -17,6 +17,10 @@
     },
     {
       "config": "xclientviewmodel.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "xclienthud.compat.mixins.json",
       "environment": "client"
     }
   ],

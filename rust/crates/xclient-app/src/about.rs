@@ -1,7 +1,7 @@
 //! The About page (src/components/AboutView.tsx): the same text.
 
 use crate::theme::*;
-use gpui::{FontWeight, IntoElement, div, prelude::*, px};
+use gpui::{FontWeight, IntoElement, div, prelude::*};
 
 const SECTIONS: [(&str, &str); 5] = [
     (
@@ -26,17 +26,19 @@ const SECTIONS: [(&str, &str); 5] = [
     ),
 ];
 
+/// .about-page: max 62ch, the head in the pixel font, small uppercase section labels.
 pub fn render() -> impl IntoElement {
-    let mut page = div().flex().flex_col().gap(px(18.)).max_w(px(720.)).child(
+    let update = crate::updater::message();
+    let mut page = div().flex().flex_col().gap(px(20.)).max_w(px(540.)).pb(px(20.)).child(
         div()
             .id("about-head")
             .debug_selector(|| "about-head".into())
             .flex()
             .flex_col()
-            .gap(px(4.))
-            .child(div().text_size(px(22.)).font_weight(FontWeight::BOLD).child("X Client"))
-            .child(div().text_size(px(13.)).text_color(text_dim()).child("Launcher, HUD, skins and totems. Everything lives in %APPDATA%\\.xclient."))
-            .child(div().text_size(px(12.)).text_color(text_mute()).child(format!("Version {} {}", env!("XCLIENT_VERSION"), crate::updater::message()))),
+            .child(div().mb(px(6.)).font_family(crate::ui::DISPLAY).text_size(crate::ui::rem(1.55)).font_weight(FontWeight::BOLD).text_color(text()).child("X Client"))
+            .child(div().text_size(crate::ui::rem(0.94)).text_color(text_dim()).child("Launcher, HUD, skins and totems. Everything lives in %APPDATA%\\.xclient."))
+            // Only when the self-updater has something to say (the React page has no version line).
+            .when(!update.is_empty(), |d| d.child(div().mt(px(6.)).text_size(crate::ui::rem(0.8)).text_color(text_mute()).child(format!("Version {} · {update}", env!("XCLIENT_VERSION"))))),
     );
     for (title, body) in SECTIONS {
         page = page.child(
@@ -44,9 +46,9 @@ pub fn render() -> impl IntoElement {
                 .flex()
                 .flex_col()
                 .gap(px(6.))
-                .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(title))
-                .child(div().text_size(px(13.)).line_height(px(20.)).text_color(text_dim()).child(body)),
+                .child(div().text_size(crate::ui::rem(0.72)).font_weight(FontWeight::SEMIBOLD).text_color(text_mute()).child(title.to_uppercase()))
+                .child(div().text_size(crate::ui::rem(0.94)).line_height(gpui::relative(1.55)).text_color(text()).child(body)),
         );
     }
-    page.child(div().text_size(px(11.)).text_color(text_mute()).child(format!("Native launcher {}", env!("CARGO_PKG_VERSION"))))
+    page
 }

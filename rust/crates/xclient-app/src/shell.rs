@@ -2,11 +2,13 @@
 //! Catalog / Client, account), top bar (profile, Minecraft version, loader), the page, the
 //! status bar.
 
-use crate::data::{self, Snapshot, format_playtime};
+use crate::data::{self, Snapshot};
 use crate::play::{self, ServerList};
 use crate::theme::*;
+use crate::ui::fade_in;
+use gpui::AnimationExt;
 use gpui::{
-    AnyElement, Context, FontWeight, IntoElement, SharedString, Window, WindowControlArea, deferred, div, prelude::*, px,
+    AnyElement, Context, IntoElement, SharedString, Window, div, prelude::*,
 };
 use serde_json::Value;
 
@@ -45,18 +47,19 @@ impl Page {
     }
 }
 
-const GROUPS: [(&str, &[Page]); 3] = [
-    ("Launch", &[Page::Play, Page::Logs]),
-    ("Catalog", &[Page::Browse, Page::Library, Page::Packs, Page::Resources, Page::Shaders, Page::Skins, Page::Totems, Page::Screenshots]),
-    ("Client", &[Page::Settings, Page::About]),
-];
-
 pub struct Shell {
     pub page: Page,
+    /// Counts tab changes, so each visit gets its own entrance transition.
+    pub nav_seq: usize,
     pub data: Snapshot,
     pub servers: ServerList,
     pub status: SharedString,
-    pub(crate) profile_menu: bool,
+    /// The open picker or overflow menu (SelectMenu / NavOverflowMenu).
+    pub(crate) open_menu: Option<crate::chrome::Menu>,
+    pub(crate) mc_search: gpui::Entity<crate::input::TextInput>,
+    pub(crate) versions_loading: bool,
+    pub(crate) version_switch: Option<crate::chrome::VersionSwitch>,
+    pub(crate) live: gpui::Entity<crate::chrome::LiveStrip>,
     smoke: bool,
     /// Launch / game state, fed by the core through `inbox`.
     pub inbox: crate::game::Inbox,
@@ -79,6 +82,11 @@ pub struct Shell {
     pub totems: crate::totems::TotemsState,
     /// The top bar's search box (Browse Mods, My Mods, Resource Packs).
     pub search: gpui::Entity<crate::input::TextInput>,
+    pub play: crate::play::PlayState,
+    /// The window's size in device-independent px (for the CSS vw/vh sizes).
+    pub viewport: (f32, f32),
+    /// The page area's scroll position.
+    pub content_scroll: gpui::ScrollHandle,
 }
 
 impl Shell {
@@ -88,6 +96,12 @@ impl Shell {
         let inbox: crate::game::Inbox = Default::default();
         if !smoke && !cfg!(test) {
             crate::game::install(&dir.to_string_lossy(), inbox.clone());
+            // main.cjs: a Minecraft that X Client started is still running (the launcher was
+            // closed and reopened, or another copy started it): watch it again.
+            if crate::shots::dir().is_none() {
+                let app = dir.to_string_lossy().into_owned();
+                xclient_core::http::runtime().spawn(async move { xclient_core::game_session::adopt_running_games(&app).await });
+            }
         }
         let search = cx.new(|cx| crate::input::TextInput::new("Search mods\u{2026}", cx));
         cx.subscribe(&search, |_, _, ev: &crate::input::InputEvent, cx| {
@@ -98,10 +112,15 @@ impl Shell {
         .detach();
         let mut me = Self {
             page: Page::Play,
+            nav_seq: 0,
             data,
             servers: ServerList::Loading,
             status: "Ready".into(),
-            profile_menu: false,
+            open_menu: None,
+            mc_search: cx.new(|cx| crate::input::TextInput::new("Search versions…", cx)),
+            versions_loading: false,
+            version_switch: None,
+            live: crate::chrome::live_strip(cx),
             smoke,
             inbox,
             launching: false,
@@ -121,8 +140,25 @@ impl Shell {
             skins: Default::default(),
             totems: crate::totems::TotemsState::new(cx),
             search,
+            play: crate::play::PlayState::new(cx),
+            viewport: (1280., 800.),
+            content_scroll: gpui::ScrollHandle::new(),
         };
+        cx.subscribe(&me.mc_search, |_, _, ev: &crate::input::InputEvent, cx| {
+            if matches!(ev, crate::input::InputEvent::Changed) {
+                cx.notify();
+            }
+        })
+        .detach();
         me.load_servers(cx);
+        if !smoke {
+            // PlayHub refreshes again after ~3 s, once the missing server icons were pinged
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(3200)).await;
+                let _ = this.update(cx, |this, cx| this.refresh_servers(cx));
+            })
+            .detach();
+        }
         me.watch_inbox(window, cx);
         if !smoke {
             me.watch_recording_commands(cx);
@@ -132,6 +168,21 @@ impl Shell {
             me.start_rainbow(cx);
         }
         me
+    }
+
+    /// Re-read the list without the loading state (keeps what is shown until the new list is in).
+    fn refresh_servers(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let dir = data::app_data().to_string_lossy().into_owned();
+            let task = xclient_core::http::runtime().spawn(async move { xclient_core::servers::list_servers(&dir).await });
+            if let Ok(Ok(v)) = task.await {
+                let _ = this.update(cx, |this, cx| {
+                    this.servers = ServerList::Ready(play::servers_of(&v));
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     fn load_servers(&mut self, cx: &mut Context<Self>) {
@@ -179,14 +230,19 @@ impl Shell {
             self.shots.viewing = None;
             self.shots.path = Default::default();
         }
+        if self.page != page {
+            self.nav_seq += 1;
+            // A new tab starts at its top, not wherever the last one was scrolled to.
+            self.content_scroll.set_offset(gpui::Point::default());
+        }
         self.page = page;
-        self.profile_menu = false;
+        self.open_menu = None;
         cx.notify();
     }
 
     /// Make another profile the active one and save it, as the React app does.
     pub(crate) fn select_profile(&mut self, i: usize, cx: &mut Context<Self>) {
-        self.profile_menu = false;
+        self.open_menu = None;
         if i >= self.data.profiles.len() || i == self.data.active {
             cx.notify();
             return;
@@ -207,279 +263,6 @@ impl Shell {
         cx.notify();
     }
 
-    fn title_bar(&self, window: &Window) -> impl IntoElement {
-        let maximized = window.is_maximized();
-        let btn = |id: &'static str, area: WindowControlArea, glyph: &'static str, close: bool| {
-            div()
-                .id(id)
-                .w(px(46.))
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(12.))
-                .text_color(text_dim())
-                .window_control_area(area)
-                .hover(move |s| if close { s.bg(close_hover()).text_color(text()) } else { s.bg(bg_hover()).text_color(text()) })
-                .child(glyph)
-        };
-        div()
-            .h(px(TITLEBAR_H))
-            .w_full()
-            .flex()
-            .flex_none()
-            .bg(bg_void())
-            .border_b_1()
-            .border_color(line_subtle())
-            .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag))
-            .child(btn("min", WindowControlArea::Min, "\u{2014}", false))
-            .child(btn("max", WindowControlArea::Max, if maximized { "\u{2750}" } else { "\u{25a1}" }, false))
-            .child(btn("close", WindowControlArea::Close, "\u{2715}", true))
-    }
-
-    fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut nav = div().flex().flex_col().gap(px(14.)).px(px(10.)).pt(px(8.));
-        for (label, pages) in GROUPS {
-            let mut group = div().flex().flex_col().gap(px(2.)).child(nav_label(label));
-            for &page in pages {
-                let active = self.page == page;
-                group = group.child(
-                    div()
-                        .id(SharedString::from(format!("nav-{page:?}")))
-                        .debug_selector(move || format!("nav-{page:?}"))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .h(px(32.))
-                        .px(px(10.))
-                        .rounded(px(6.))
-                        .text_size(px(13.))
-                        .cursor_pointer()
-                        .when(active, |d| d.bg(accent_soft()).text_color(text()).border_l_2().border_color(accent()))
-                        .when(!active, |d| d.text_color(text_dim()).hover(|s| s.bg(bg_hover()).text_color(text())))
-                        .child(page.label())
-                        .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx))),
-                );
-            }
-            nav = nav.child(group);
-        }
-        let account = match &self.data.account {
-            Some(a) => div()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .p(px(10.))
-                .rounded(px(8.))
-                .bg(bg_elevated())
-                .border_1()
-                .border_color(line())
-                .child(
-                    div()
-                        .size(px(32.))
-                        .rounded(px(6.))
-                        .bg(accent_soft())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(accent_bright())
-                        .font_weight(FontWeight::BOLD)
-                        .child(a.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(a.name.clone()))
-                        .child(div().text_size(px(11.)).text_color(text_mute()).child("Active \u{b7} Microsoft")),
-                )
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .id("sign-out")
-                        .px(px(8.))
-                        .py(px(4.))
-                        .rounded(px(5.))
-                        .text_size(px(11.))
-                        .text_color(text_dim())
-                        .cursor_pointer()
-                        .hover(|s| s.bg(bg_hover()).text_color(text()))
-                        .child("Sign out")
-                        .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
-                )
-                .into_any_element(),
-            None => div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(
-                    div()
-                        .id("sign-in")
-                        .h(px(32.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(6.))
-                        .bg(accent())
-                        .text_color(on_accent())
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .cursor_pointer()
-                        .child(if self.signing_in { "Signing in…" } else { "Sign in with Microsoft" })
-                        .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))),
-                )
-                .child(div().text_size(px(11.)).text_color(text_mute()).child("Sign in with Microsoft to play online. Switch accounts anytime from here."))
-                .into_any_element(),
-        };
-        div()
-            .w(px(SIDEBAR_W))
-            .h_full()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .bg(bg_deep())
-            .border_r_1()
-            .border_color(line_subtle())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .px(px(16.))
-                    .h(px(52.))
-                    .child(
-                        div()
-                            .size(px(28.))
-                            .rounded(px(7.))
-                            .bg(accent())
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_color(on_accent())
-                            .font_weight(FontWeight::BLACK)
-                            .child("X"),
-                    )
-                    .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).child("X Client")),
-            )
-            .child(div().flex_1().child(nav))
-            .child(div().flex().flex_col().gap(px(6.)).p(px(10.)).child(nav_label("Account")).child(account))
-    }
-
-    fn top_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = self.data.profile();
-        let pill = |id: &'static str, label: &'static str, value: String| {
-            div()
-                .id(id)
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .h(px(28.))
-                .px(px(10.))
-                .rounded(px(6.))
-                .bg(bg_elevated())
-                .border_1()
-                .border_color(line())
-                .text_size(px(12.))
-                .child(div().text_color(text_mute()).child(label))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
-                .child(div().text_color(text_mute()).text_size(px(10.)).child("\u{25be}"))
-        };
-        let title = if self.page == Page::Play { "" } else { self.page.label() };
-        let searchable = matches!(self.page, Page::Browse | Page::Library | Page::Resources);
-        if searchable {
-            let hint = match self.page {
-                Page::Resources => "Search resource packs\u{2026}",
-                Page::Library => "Search my mods\u{2026}",
-                _ => "Search mods\u{2026}",
-            };
-            self.search.update(cx, |i, _| i.set_placeholder(hint));
-        }
-        let mut bar = div()
-            .relative()
-            .h(px(52.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .px(px(20.))
-            .border_b_1()
-            .border_color(line_subtle())
-            .child(div().flex_1().text_size(px(18.)).font_weight(FontWeight::BOLD).child(title))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .children(searchable.then(|| div().w(px(240.)).child(self.search.clone())))
-                    .child(pill("pill-profile", "Profile", p.name.clone()).debug_selector(|| "pill-profile".into()).cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                        this.profile_menu = !this.profile_menu;
-                        cx.notify();
-                    })))
-                    .child(pill("pill-mc", "MC", p.mc_version.clone()))
-                    .child(pill("pill-loader", "Loader", capitalize(&p.loader))),
-            );
-        if self.profile_menu {
-            let mut menu = div()
-                .absolute()
-                .top(px(46.))
-                .right(px(20.))
-                .w(px(240.))
-                .p(px(4.))
-                .flex()
-                .flex_col()
-                .rounded(px(8.))
-                .bg(bg_elevated())
-                .border_1()
-                .border_color(line_strong())
-                .shadow_lg();
-            for (i, prof) in self.data.profiles.iter().enumerate() {
-                let active = i == self.data.active;
-                menu = menu.child(
-                    div()
-                        .id(SharedString::from(format!("profile-{i}")))
-                        .debug_selector(move || format!("profile-{i}"))
-                        .flex()
-                        .justify_between()
-                        .px(px(10.))
-                        .py(px(7.))
-                        .rounded(px(5.))
-                        .text_size(px(13.))
-                        .cursor_pointer()
-                        .when(active, |d| d.bg(accent_soft()))
-                        .hover(|s| s.bg(bg_hover()))
-                        .child(prof.name.clone())
-                        .child(div().text_color(text_mute()).text_size(px(11.)).child(format!("{} \u{b7} {}", prof.mc_version, prof.loader)))
-                        .on_click(cx.listener(move |this, _, _, cx| this.select_profile(i, cx))),
-                );
-            }
-            bar = bar.child(deferred(menu).with_priority(1));
-        }
-        bar
-    }
-
-    fn status_bar(&self) -> impl IntoElement {
-        let p = self.data.profile();
-        let who = self.data.account.as_ref().map_or("Not signed in".to_string(), |a| a.name.clone());
-        div()
-            .h(px(28.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap(px(8.))
-            .px(px(16.))
-            .border_t_1()
-            .border_color(line_subtle())
-            .text_size(px(11.))
-            .text_color(text_mute())
-            .child(div().size(px(6.)).rounded_full().bg(accent()))
-            .child(div().flex_1().text_color(text_dim()).child(self.status.clone()))
-            .child(format!(
-                "{who} \u{b7} {} \u{b7} {} \u{b7} MC {} \u{b7} {} \u{b7} {} GB",
-                p.name,
-                format_playtime(self.data.total_ms),
-                p.mc_version,
-                p.loader,
-                xclient_core::js::number_to_string(p.memory_gb)
-            ))
-    }
-
     fn page_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
         match self.page {
             Page::Play => play::render(self, cx).into_any_element(),
@@ -498,10 +281,6 @@ impl Shell {
     }
 }
 
-pub fn nav_label(label: &'static str) -> impl IntoElement {
-    div().px(px(10.)).pb(px(4.)).text_size(px(11.)).text_color(text_mute()).child(label)
-}
-
 pub fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
@@ -509,43 +288,74 @@ pub fn capitalize(s: &str) -> String {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let vp = window.viewport_size();
+        self.viewport = (vp.width / gpui::px(1.0), vp.height / gpui::px(1.0));
+        // Free the Skins stage's replaced frames from the GPU atlas.
+        for f in std::mem::take(&mut self.skins.old_frames) {
+            cx.drop_image(f, Some(window));
+        }
+        // The home character walking in or being spun: move it every screen refresh, not only
+        // when a new pose frame lands.
+        if self.page == Page::Play && self.play.moving() {
+            window.request_animation_frame();
+        }
         let page = self.page_view(cx);
+        let title_bar = self.title_bar(window, cx).into_any_element();
+        let sidebar = self.sidebar(cx).into_any_element();
+        let top_bar = self.top_bar(cx).into_any_element();
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
-            .bg(bg_base())
+            .bg(bg_void())
             .text_color(text())
-            .font_family("Segoe UI")
-            .child(self.title_bar(window))
+            .font_family(crate::ui::BODY)
+            .text_size(crate::ui::rem(1.0))
+            .line_height(gpui::relative(1.33))
+            // Files dragged in from Explorer, dropped anywhere on the window.
+            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, _, cx| this.drop_files(paths.paths().to_vec(), cx)))
+            .child(title_bar)
             .child(
                 div()
                     .flex_1()
                     .flex()
                     .min_h_0()
-                    .child(self.sidebar(cx))
+                    .bg(bg_base())
+                    .child(sidebar)
                     .child(
                         div()
                             .flex_1()
                             .flex()
                             .flex_col()
                             .min_w_0()
-                            .child(self.top_bar(cx))
+                            .child(top_bar)
                             .child(
                                 div()
                                     .relative()
                                     .flex_1()
                                     .min_h_0()
-                                    .child(div().id("content").size_full().p(px(16.)).overflow_y_scroll().child(page))
-                                    .when(self.launching, |d| d.child(crate::logs::launch_overlay(self, cx)))
-                                    .children(if self.page == Page::Screenshots { crate::screenshots::lightbox(self, cx) } else { None })
-                                    .children(crate::moddetail::modal(self, cx))
-                                    .children(crate::paint::modal(self, cx))
-                                    .children(crate::incompat::modal(self, cx)),
+                                    .child(div().id("content").track_scroll(&self.content_scroll).size_full().pt(px(18.)).px(px(20.)).pb(px(20.)).overflow_y_scroll().flex().flex_col().child(page))
+                                    // Each tab settles in softly: a veil of the background colour fades off
+                                    // the new page. (A veil, not a wrapper, so no page changes its layout.)
+                                    .child(
+                                        div().absolute().inset_0().bg(bg_base()).with_animation(
+                                            ("page-enter", self.nav_seq),
+                                            gpui::Animation::new(crate::ui::SETTLE).with_easing(crate::ui::calm),
+                                            |d, t| if t >= 1.0 { d.invisible() } else { d.opacity(1.0 - t) },
+                                        ),
+                                    )
+                                    .when(self.launching, |d| d.child(fade_in("launch-fade", crate::logs::launch_overlay(self, cx))))
+                                    .children(if self.page == Page::Screenshots { crate::screenshots::lightbox(self, cx).map(|o| fade_in("lightbox-fade", o)) } else { None })
+                                    .children(crate::moddetail::modal(self, cx).map(|o| fade_in("detail-fade", o)))
+                                    .children(crate::paint::modal(self, cx).map(|o| fade_in("paint-fade", o)))
+                                    .children(crate::incompat::modal(self, cx).map(|o| fade_in("incompat-fade", o))),
                             )
                             .child(self.status_bar()),
                     ),
             )
+            .children(self.version_switch_modal(cx).map(|o| fade_in("version-fade", o)))
+            .children(self.menu_backdrop(cx))
     }
 }
 
@@ -553,6 +363,24 @@ impl Render for Shell {
 mod tests {
     use super::*;
     use gpui::{Modifiers, TestAppContext};
+
+    /// Scroll the page so the element `id` sits inside the test window before it is clicked.
+    fn reveal(shell: &gpui::Entity<Shell>, cx: &mut gpui::VisualTestContext, id: &'static str) {
+        for _ in 0..6 {
+            let Some(b) = cx.debug_bounds(id) else { return };
+            let h = cx.update(|window, _| window.viewport_size().height);
+            let top = b.top();
+            if top > gpui::px(120.) && b.bottom() < h - gpui::px(40.) {
+                return;
+            }
+            shell.update(cx, |s, cx| {
+                let o = s.content_scroll.offset();
+                s.content_scroll.set_offset(gpui::point(o.x, (o.y - (top - gpui::px(200.))).min(gpui::px(0.))));
+                cx.notify();
+            });
+            cx.run_until_parked();
+        }
+    }
 
     /// Click the Profile pill, pick another profile (saved like the React app), open My Mods.
     #[gpui::test]
@@ -569,7 +397,8 @@ mod tests {
             "activeProfileId": "b",
         });
         std::fs::write(dir.join(".xclient").join("launcher-state.json"), state.to_string()).unwrap();
-        // SAFETY: the only test that reads the variable, set before the window exists.
+        let _one_at_a_time = crate::data::TEST_APPDATA.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: tests that set the variable hold TEST_APPDATA; it is set before the window exists.
         unsafe { std::env::set_var("XCLIENT_APPDATA", &dir) };
 
         let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(false, window, cx));
@@ -587,7 +416,7 @@ mod tests {
             assert_eq!(s.data.enabled_count("mod"), 1);
             assert_eq!(s.status.as_ref(), "Switched to profile · Alpha");
         });
-        shell.read_with(cx, |s, _| assert!(!s.profile_menu, "menu closed after picking"));
+        shell.read_with(cx, |s, _| assert!(s.open_menu.is_none(), "menu closed after picking"));
         let saved = xclient_core::launcher_store::load_launcher_state(&dir).unwrap();
         assert_eq!(saved["activeProfileId"], "a");
         assert_eq!(saved["library"].as_array().unwrap().len(), 2);
@@ -718,7 +547,7 @@ mod tests {
 
         // Settings: memory, launch arguments, rename, and the profile buttons. The page is tall,
         // so give the window room for hit testing.
-        cx.simulate_resize(gpui::size(px(1280.), px(6000.)));
+        cx.simulate_resize(gpui::size(px(1280.), px(24000.)));
         shell.update(cx, |s, cx| s.navigate(Page::Settings, cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("settings-page").is_some(), "Settings drawn");
@@ -726,7 +555,15 @@ mod tests {
             assert_eq!(s.settings.synced, "a");
             assert_eq!(s.settings.rename.read(cx).text(), "Alpha");
         });
-        let b = cx.debug_bounds("settings-memory-8").expect("memory chip drawn");
+        assert!(cx.debug_bounds("settings-memory").is_some(), "RAM select drawn");
+        // the select sits below the fold of the test window: open it as its click does
+        shell.update(cx, |s, cx| {
+            s.open_menu = Some(crate::chrome::Menu::Memory);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        reveal(&shell, cx, "settings-memory-8");
+        let b = cx.debug_bounds("settings-memory-8").expect("memory option drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         shell.read_with(cx, |s, _| {
@@ -744,6 +581,7 @@ mod tests {
         shell.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         assert!(cx.debug_bounds("account-switch-0").is_none() && cx.debug_bounds("account-switch-1").is_some(), "only the other account can be switched to");
+        reveal(&shell, cx, "account-switch-1");
         let b = cx.debug_bounds("account-switch-1").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -751,10 +589,12 @@ mod tests {
             assert_eq!(s.status.as_ref(), "Switched to Alex");
             assert_eq!(s.data.account.as_ref().unwrap().name, "Alex");
         });
+        reveal(&shell, cx, "account-remove-0");
         let b = cx.debug_bounds("account-remove-0").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert_eq!(s.status.as_ref(), "Removed Steve · now using Alex"));
+        reveal(&shell, cx, "account-remove-0");
         let b = cx.debug_bounds("account-remove-0").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -779,16 +619,19 @@ mod tests {
             shell.read_with(cx, |s, _| assert_eq!(s.status.as_ref(), status));
         }
         assert!(!perf("minimizeLauncher") && perf("enabled") && perf("installPerfMods"));
+        reveal(&shell, cx, "fps-minimize");
         let b = cx.debug_bounds("fps-minimize").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
 
         // Java runtimes: the profile's version needs a runtime; Download asks first, Cancel backs out.
         shell.read_with(cx, |s, _| assert!(s.settings.java.is_some(), "requirement looked up"));
+        reveal(&shell, cx, "java-get-17");
         let b = cx.debug_bounds("java-get-17").expect("other versions listed");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert_eq!(s.settings.java_confirm, Some((17, "Java 17".to_string()))));
+        reveal(&shell, cx, "java-confirm-no");
         let b = cx.debug_bounds("java-confirm-no").expect("confirm drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -799,53 +642,64 @@ mod tests {
         // Privacy starts on (the default); Off then On again. The clock is the shared appearance file.
         let privacy = |dir: &std::path::Path| xclient_core::privacy::is_local_only(Some(dir));
         assert!(privacy(&dir));
+        reveal(&shell, cx, "settings-local-only");
         let b = cx.debug_bounds("settings-local-only").expect("privacy toggle drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert!(!privacy(&dir), "local only turned off");
         shell.read_with(cx, |s, _| assert!(s.status.starts_with("Local only is off")));
+        reveal(&shell, cx, "settings-local-only");
         let b = cx.debug_bounds("settings-local-only").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert!(privacy(&dir), "local only back on");
         assert!(dir.join(".xclient").join("config").join("cape-provider").join("config.json").exists(), "cape provider rewritten");
+        reveal(&shell, cx, "settings-military");
         let b = cx.debug_bounds("settings-military").expect("clock toggle drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert_eq!(xclient_core::appearance::load_appearance(&dir)["militaryTime"], true);
         shell.read_with(cx, |s, _| assert!(s.logs.military));
+        reveal(&shell, cx, "settings-military");
         let b = cx.debug_bounds("settings-military").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert_eq!(xclient_core::appearance::load_appearance(&dir)["militaryTime"], false);
         // Discord activity: saved in discord.json (no Discord under test); Local only blocks it.
+        reveal(&shell, cx, "settings-discord");
         let b = cx.debug_bounds("settings-discord").expect("discord toggle drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         let dc = |dir: &std::path::Path| std::fs::read_to_string(dir.join(".xclient").join("discord.json")).unwrap_or_default();
         assert!(!dc(&dir).contains("true"), "Local only blocks Discord: {}", dc(&dir));
+        reveal(&shell, cx, "settings-local-only");
         let b = cx.debug_bounds("settings-local-only").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
+        reveal(&shell, cx, "settings-discord");
         let b = cx.debug_bounds("settings-discord").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert!(dc(&dir).contains("true"), "discord on: {}", dc(&dir));
+        reveal(&shell, cx, "settings-discord");
         let b = cx.debug_bounds("settings-discord").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert!(dc(&dir).contains("false"), "discord off");
         // Crosshair: style, size stepper and the enable switch write mod-menu.json.
         let xh = |dir: &std::path::Path| -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(dir.join(".xclient").join("mod-menu.json")).unwrap()).unwrap() };
+        reveal(&shell, cx, "xh-style-circle");
         let b = cx.debug_bounds("xh-style-circle").expect("crosshair style chip drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert_eq!(xh(&dir)["crosshairPrefs"]["style"], "circle");
         assert_eq!(xh(&dir)["crosshair"], true, "a tweak turns it on");
+        reveal(&shell, cx, "xh-size-inc");
         let b = cx.debug_bounds("xh-size-inc").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         assert_eq!(xh(&dir)["crosshairPrefs"]["size"].as_f64(), Some(17.0));
+        reveal(&shell, cx, "accent-3b82f6");
         let b = cx.debug_bounds("accent-3b82f6").expect("accent chip drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -865,6 +719,7 @@ mod tests {
             cx.run_until_parked();
             assert!(!shell.read_with(cx, |s, _| get(s)), "{id} off again");
         }
+        reveal(&shell, cx, "xh-enable");
         let b = cx.debug_bounds("xh-enable").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -875,6 +730,7 @@ mod tests {
         assert_eq!(saved["profiles"][0]["javaArgs"], "-XX:+UseZGC");
         assert_eq!(saved["profiles"][0]["memoryMaxGb"].as_f64(), Some(8.0));
         shell.update(cx, |s, cx| s.settings.rename.update(cx, |i, cx| i.set_text("  Gamma ", cx)));
+        reveal(&shell, cx, "settings-rename");
         let b = cx.debug_bounds("settings-rename").expect("rename drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -882,6 +738,7 @@ mod tests {
             assert_eq!(s.status.as_ref(), "Renamed profile to Gamma");
             assert_eq!(s.data.profile().name, "Gamma");
         });
+        reveal(&shell, cx, "settings-new-profile");
         let b = cx.debug_bounds("settings-new-profile").expect("new profile drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -891,10 +748,12 @@ mod tests {
             assert_eq!(s.settings.fields[0].read(cx).text(), "", "launch boxes follow the new profile");
             assert_eq!(s.settings.rename.read(cx).text(), "Profile 3");
         });
+        reveal(&shell, cx, "settings-duplicate");
         let b = cx.debug_bounds("settings-duplicate").expect("duplicate drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert_eq!(s.data.profile().name, "Profile 3 Copy"));
+        reveal(&shell, cx, "settings-delete");
         let b = cx.debug_bounds("settings-delete").expect("delete drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -913,6 +772,7 @@ mod tests {
         shell.read_with(cx, |s, _| assert_eq!(s.status.as_ref(), "Copied XSH2P for Gamma"));
         assert_eq!(cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default(), "XSH2P");
         assert!(cx.debug_bounds("settings-code").is_some(), "code shown");
+        reveal(&shell, cx, "settings-show-code");
         let b = cx.debug_bounds("settings-show-code").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -920,6 +780,7 @@ mod tests {
         let pack = crate::share::build_pack(&crate::mods::load_state(), 1.0).unwrap();
         let long = format!("XCP1:{}", base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, pack.to_string()));
         shell.update(cx, |s, cx| s.settings.import.update(cx, |i, cx| i.set_text(&long, cx)));
+        reveal(&shell, cx, "settings-import");
         let b = cx.debug_bounds("settings-import").expect("import drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -935,7 +796,14 @@ mod tests {
         image::RgbaImage::from_pixel(64, 64, image::Rgba([200, 150, 100, 255])).save(&skin_png).unwrap();
         shell.update(cx, |s, cx| s.navigate(Page::Skins, cx));
         cx.run_until_parked();
-        assert!(cx.debug_bounds("skins-page").is_some(), "Skins drawn");
+        let signed_in = shell.read_with(cx, |s, _| s.data.account.is_some());
+        assert_eq!(cx.debug_bounds("skins-sign-in").is_some(), !signed_in, "signed out, Skins asks you to sign in");
+        shell.update(cx, |s, cx| {
+            s.data.account = Some(crate::data::Account { name: "Steve".into(), uuid: "aaaa".into() });
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("skin-stage").is_some(), "Skins drawn");
         shell.update(cx, |s, cx| s.add_cosmetic_files("skin", vec![skin_png.clone()], cx));
         cx.run_until_parked();
         shell.read_with(cx, |s, _| {
@@ -943,31 +811,39 @@ mod tests {
             assert_eq!(s.skins.previews.len(), s.skins.skins.len() + s.skins.capes.len(), "every card has a preview");
         });
         assert!(cx.debug_bounds("skin-card-0").is_some());
-        // 3D view: the viewer shows the skin, turning makes a new image, Reset goes back.
-        let first = shell.read_with(cx, |s, _| s.skins.v3.img.clone()).expect("viewer started with the first skin");
-        assert!(first.exists());
-        let b = cx.debug_bounds("skin-view-0").expect("3D view button");
+        // Clicking a card's picture previews it on the stage; Back to my look drops the preview.
+        let b = cx.debug_bounds("skin-card-0-art").expect("card art");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
-        let b = cx.debug_bounds("v3-right").expect("turn button");
+        shell.read_with(cx, |s, _| assert!(s.skins.preview.as_ref().is_some_and(|p| p.title.ends_with("steve")), "previewing the card"));
+        assert!(cx.debug_bounds("sk-wear-preview").is_some(), "Wear this skin offered");
+        let b = cx.debug_bounds("sk-back").expect("back button");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
-        let turned = shell.read_with(cx, |s, _| (s.skins.v3.img.clone().unwrap(), s.skins.v3.yaw));
-        assert_eq!(turned.1, 10, "340 + 30 wraps to 10");
-        assert_ne!(turned.0, first, "a new view is a new image");
-        assert!(turned.0.exists());
-        let b = cx.debug_bounds("v3-reset").unwrap();
+        shell.read_with(cx, |s, _| assert!(s.skins.preview.is_none()));
+        // Poses and tabs remember the choice.
+        let b = cx.debug_bounds("pose-run").expect("pose chips");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
-        shell.read_with(cx, |s, _| assert_eq!((s.skins.v3.yaw, s.skins.v3.img.clone().unwrap()), (340, first.clone())));
+        shell.read_with(cx, |s, _| assert_eq!(s.skins.pose, crate::skin3d::Pose::Run));
+        let b = cx.debug_bounds("sk-tab-favorites").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.read_with(cx, |s, _| assert_eq!(s.skins.skin_tab, crate::skins::Tab::Favorites));
+        let b = cx.debug_bounds("sk-tab-saved").unwrap();
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        reveal(&shell, cx, "skin-star-0");
         let b = cx.debug_bounds("skin-star-0").expect("star drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert!(s.skins.skins[0].favorite));
+        reveal(&shell, cx, "skin-remove-0");
         let b = cx.debug_bounds("skin-remove-0").expect("remove drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert_eq!(s.skins.skins.len(), 1, "first click only asks"));
+        reveal(&shell, cx, "skin-remove-0");
         let b = cx.debug_bounds("skin-remove-0").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -1010,7 +886,7 @@ mod tests {
         assert!(cx.debug_bounds("incompat-install").is_some(), "Install missing mods offered");
         shell.update(cx, |s, cx| s.set_incompatible(None, cx));
         // Mod detail window opens and closes.
-        let cm = crate::browse::CatalogMod { id: "curated-x".into(), slug: "x".into(), title: "Some Mod".into(), description: "Does things".into(), source: "curated".into(), kind: "mod".into(), categories: vec![], downloads: 1500.0, versions: vec!["1.21".into()], loaders: vec!["fabric".into()], client_side: "required".into() };
+        let cm = crate::browse::CatalogMod { id: "curated-x".into(), slug: "x".into(), title: "Some Mod".into(), description: "Does things".into(), source: "curated".into(), kind: "mod".into(), categories: vec![], downloads: 1500.0, versions: vec!["1.21".into()], loaders: vec!["fabric".into()], client_side: "required".into(), icon_url: String::new() };
         shell.update(cx, |s, cx| s.open_detail(cm, cx));
         cx.run_until_parked();
         assert!(cx.debug_bounds("detail-install").is_some(), "detail window drawn");
@@ -1020,7 +896,11 @@ mod tests {
         shell.read_with(cx, |s, _| assert!(s.detail.is_none()));
         shell.update(cx, |s, cx| s.navigate(Page::Skins, cx));
         cx.run_until_parked();
-        // Browse SkinDex: a search shows results (paged, no duplicates) with Save buttons.
+        // Browse: the tab starts a search; results are paged with no duplicates, each with a star to save.
+        let b = cx.debug_bounds("sk-tab-browse").expect("browse tab");
+        cx.simulate_click(b.center(), Modifiers::none());
+        cx.run_until_parked();
+        shell.update(cx, |s, _| s.skins.dex_busy = false);
         let b = cx.debug_bounds("dex-search").expect("search drawn");
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
@@ -1028,7 +908,7 @@ mod tests {
         let item = |n: u32| serde_json::json!({ "id": format!("skindex-{n}"), "title": format!("Skin {n}"), "iconUrl": "https://example.invalid/p.png", "textureUrl": "https://example.invalid/t.png", "kind": "skin" });
         shell.update(cx, |s, cx| s.finish_dex(Ok(serde_json::json!({ "items": [item(1), item(2)], "hasMore": true })), 1, cx));
         cx.run_until_parked();
-        assert!(cx.debug_bounds("dex-save-1").is_some(), "second result drawn");
+        assert!(cx.debug_bounds("dex-star-1").is_some(), "second result drawn with its star");
         assert!(cx.debug_bounds("dex-more").is_some(), "more offered");
         shell.update(cx, |s, cx| s.finish_dex(Ok(serde_json::json!({ "items": [item(2), item(3)], "hasMore": false })), 2, cx));
         cx.run_until_parked();
@@ -1062,12 +942,15 @@ mod tests {
         let b = cx.debug_bounds("disc-row-3").unwrap();
         cx.simulate_click(b.center(), Modifiers::none());
         cx.run_until_parked();
-        let b = cx.debug_bounds("disc-vol-inc-3").expect("volume buttons on the selected disc");
-        cx.simulate_click(b.center(), Modifiers::none());
+        assert!(cx.debug_bounds("disc-volume").is_some(), "volume slider on the selected disc");
+        shell.update(cx, |s, cx| {
+            let id = s.totems.selected_disc.clone();
+            s.disc_volume(id, 110.0, cx);
+        });
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert_eq!(s.totems.discs.as_ref().unwrap()["discs"][3]["volume"].as_f64(), Some(110.0)));
-        let b = cx.debug_bounds("discs-reset-all").expect("reset all");
-        cx.simulate_click(b.center(), Modifiers::none());
+        assert!(cx.debug_bounds("discs-reset-all").is_some(), "Restore all drawn (off until a disc is replaced)");
+        shell.update(cx, |s, cx| s.discs_reset_all(cx));
         cx.run_until_parked();
         shell.read_with(cx, |s, _| assert!(s.status.starts_with("All discs restored to vanilla"), "{}", s.status));
 

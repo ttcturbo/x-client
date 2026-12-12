@@ -10,7 +10,7 @@
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%2F11-informational)
 
-[Download](https://exorcism.site/xclient) · [Report a bug](https://github.com/ttcturbo/x-client/issues/new/choose) · [Contributing](CONTRIBUTING.md)
+[Download](https://xrcsm.online/xclient) · [Report a bug](https://github.com/ttcturbo/x-client/issues/new/choose) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -66,8 +66,8 @@ activity and the "online with X Client" presence stay off.
 | Microsoft, Xbox Live, Mojang | Sign-in, launch, skin changes | Your account tokens, which go only to those services |
 | Modrinth, CurseForge (`api.curse.tools`) | Browsing and installing content | Search queries and project IDs |
 | Fabric meta, Mojang piston, Adoptium | Installing versions and Java | Version numbers |
-| `exorcism.site/xclient` | Update checks, cape gallery, and presence (only if you turn sharing on) | Your app version. With sharing on: your Minecraft UUID and a random install key |
-| `exorcism.site/xclient/api/capes` | Only when you upload a custom cape | Your cape PNG and username. Mojang signs the request, and your token never reaches this server |
+| `xrcsm.online/xclient` | Update checks, cape gallery, and presence (only if you turn sharing on) | Your app version. With sharing on: your Minecraft UUID and a random install key |
+| `xrcsm.online/xclient/api/capes` | Only when you upload a custom cape | Your cape PNG and username. Mojang signs the request, and your token never reaches this server |
 | `paste.rs` / `pastes.dev` | Only when you copy a profile share code | Your mod list (no account data) |
 | `mc-heads.net`, `skinmc.net`, `minecraftskins.com` | Skin and cape browsing | Usernames and search queries |
 
@@ -119,9 +119,9 @@ These environment variables point the launcher at your own services when you dev
 
 | Variable | Default |
 |----------|---------|
-| `XCLIENT_UPDATE_FEED` | `https://exorcism.site/xclient/latest.json` |
-| `XCLIENT_CAPE_API` | `https://exorcism.site/xclient` |
-| `XCLIENT_PRESENCE_API` | `https://exorcism.site/xclient/presence` |
+| `XCLIENT_UPDATE_FEED` | `https://xrcsm.online/xclient/latest.json` |
+| `XCLIENT_CAPE_API` | `https://xrcsm.online/xclient` |
+| `XCLIENT_PRESENCE_API` | `https://xrcsm.online/xclient/presence` |
 | `XCLIENT_MODRINTH_API` | `https://api.modrinth.com` |
 | `XCLIENT_DISCORD_CLIENT_ID` | X Client's Discord application |
 | `XCLIENT_MC` | `26.2` (mod build target) |

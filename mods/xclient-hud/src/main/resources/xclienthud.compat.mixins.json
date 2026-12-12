@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "package": "com.xclienthud.compat.mixin",
+  "plugin": "com.xclienthud.compat.CompatPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "TalkBubblesMannequinMixin",
+    "ShowMyMapsNullIdMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

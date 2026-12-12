@@ -7,7 +7,7 @@ use crate::mods::{btn, note};
 use crate::shell::Shell;
 use crate::theme::*;
 use chrono::{Datelike, Local, TimeZone};
-use gpui::{Context, FocusHandle, FontWeight, IntoElement, KeyDownEvent, ObjectFit, SharedString, Window, div, img, prelude::*, px};
+use gpui::{Context, FocusHandle, FontWeight, IntoElement, KeyDownEvent, ObjectFit, SharedString, Window, div, img, prelude::*};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -295,23 +295,36 @@ impl Shell {
 }
 
 /// The small copy once it's made; a blank tile until then.
-fn thumb(st: &ShotsState, name: &str, w: f32, h: f32) -> gpui::AnyElement {
+fn thumb(st: &ShotsState, name: &str, w: f32, h: f32, r: f32) -> gpui::AnyElement {
     match st.thumbs.get(name) {
-        Some(p) => img(p.clone()).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover).rounded(px(6.)).into_any_element(),
-        None => div().w(px(w)).h(px(h)).rounded(px(6.)).bg(bg_elevated()).into_any_element(),
+        Some(p) => img(p.clone()).flex_none().w(px(w)).h(px(h)).object_fit(ObjectFit::Cover).rounded(px(r)).into_any_element(),
+        None => div().flex_none().w(px(w)).h(px(h)).rounded(px(r)).bg(bg_void()).into_any_element(),
     }
 }
 
-fn heading(text: String, count: Option<usize>) -> impl IntoElement {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(text_dim())
-        .child(text)
-        .children(count.map(|n| div().text_color(text_mute()).child(n.to_string())))
+/// .shots-section-label.
+fn section_label(text: &'static str) -> impl IntoElement {
+    div().text_size(crate::ui::rem(0.7)).font_weight(FontWeight::BOLD).text_color(text_mute()).child(text.to_uppercase())
+}
+
+/// `repeat(auto-fill, minmax(min, 1fr))` across the content: (columns, cell width).
+fn cols(shell: &Shell, min: f32, gap: f32) -> (usize, f32) {
+    let inner = shell.viewport.0 / ui_scale() - SIDEBAR_W - 45.0;
+    let n = (((inner + gap) / (min + gap)).floor() as usize).max(1);
+    (n, ((inner - gap * (n as f32 - 1.0)) / n as f32).floor())
+}
+
+fn rows(n: usize, gap: f32, cells: Vec<gpui::AnyElement>) -> gpui::Div {
+    let mut out = div().flex().flex_col().gap(px(gap));
+    let mut it = cells.into_iter().peekable();
+    while it.peek().is_some() {
+        let mut row = div().flex().gap(px(gap));
+        for c in it.by_ref().take(n) {
+            row = row.child(c);
+        }
+        out = out.child(row);
+    }
+    out
 }
 
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
@@ -326,33 +339,15 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let view = view_of(&st.shots, st.path, now.year(), now.month0());
     let at_top = st.path.year.is_none();
 
-    let mut page = div().flex().flex_col().gap(px(14.)).child(
-        div()
-            .flex()
-            .items_start()
-            .justify_between()
-            .gap(px(16.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(div().text_size(px(13.)).text_color(text_dim()).child("Press F2 in-game to take one. They save to your X Client screenshots folder and show up here right away."))
-                    .children((!st.dir.is_empty()).then(|| div().text_size(px(11.)).text_color(text_mute()).truncate().child(st.dir.clone()))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(note(plural(st.shots.len())))
-                    .child(btn("refresh-shots".into(), "Refresh", false, false).on_click(cx.listener(|this, _, _, cx| this.refresh_shots(cx))))
-                    .child(btn("open-shots-folder".into(), "Open folder", true, false).on_click(cx.listener(|this, _, _, cx| this.open_shot_folder(cx)))),
-            ),
-    );
+    let actions = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .child(crate::shaders::count_note(plural(st.shots.len())))
+        .child(btn("refresh-shots".into(), "Refresh", false, false).on_click(cx.listener(|this, _, _, cx| this.refresh_shots(cx))))
+        .child(btn("open-shots-folder".into(), "Open folder", true, false).on_click(cx.listener(|this, _, _, cx| this.open_shot_folder(cx))));
+    let mut page = div().flex().flex_col().gap(px(20.)).pr(px(4.)).child(crate::shaders::page_head("Press F2 in-game to take one. They save to your X Client screenshots folder and show up here right away.", &st.dir, actions));
     if !st.error.is_empty() {
         page = page.child(div().text_size(px(12.)).text_color(danger()).child(st.error.clone()));
     }
@@ -397,72 +392,105 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         page = page.child(crumbs);
     }
     if at_top && !view.visible.is_empty() && !view.folders.is_empty() {
-        page = page.child(heading("This month".into(), None));
+        page = page.child(section_label("This month"));
     }
 
     for (label, positions) in day_groups(&st.shots, &view.visible, now) {
-        let mut grid = div().flex().flex_wrap().gap(px(8.));
+        let (n_cols, cw) = cols(shell, 220., 12.);
+        let mut cells: Vec<gpui::AnyElement> = vec![];
         let count = positions.len();
         for pos in positions {
             let shot = &st.shots[view.visible[pos]];
-            grid = grid.child(
+            cells.push(
                 div()
                     .id(SharedString::from(format!("shot-{pos}")))
                     .debug_selector(move || format!("shot-{pos}"))
-                    .w(px(220.))
+                    .w(px(cw))
                     .flex_none()
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
+                    .overflow_hidden()
+                    .rounded(px(R_MD))
+                    .border_1()
+                    .border_color(line())
+                    .bg(bg_panel())
                     .cursor_pointer()
-                    .child(thumb(st, &shot.name, 220., 124.))
-                    .child(div().flex().justify_between().text_size(px(11.)).text_color(text_mute()).child(local(shot.taken_at).format("%-I:%M %p").to_string()).child(format_size(shot.size)))
+                    .hover(|s| s.border_color(line_accent()))
+                    .child(thumb(st, &shot.name, cw - 2., ((cw - 2.) * 9. / 16.).floor(), 0.))
+                    .child(div().flex().justify_between().px(px(10.)).py(px(8.)).text_size(crate::ui::rem(0.8)).text_color(text_dim()).child(local(shot.taken_at).format("%-I:%M %p").to_string()).child(div().text_color(text_mute()).child(format_size(shot.size))))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.shots.viewing = Some(pos);
                         window.focus(&this.shots.focus);
                         cx.notify();
-                    })),
+                    }))
+                    .into_any_element(),
             );
         }
-        page = page.child(heading(label, Some(count))).child(grid);
+        let grid = rows(n_cols, 12., cells);
+        page = page.child(div().flex().flex_col().gap(px(10.)).child(crate::shaders::heading(label, Some(count))).child(grid));
     }
 
     if !view.folders.is_empty() {
         if at_top && !view.visible.is_empty() {
-            page = page.child(heading("Earlier".into(), None));
+            page = page.child(section_label("Earlier"));
         }
-        let mut row = div().flex().flex_wrap().gap(px(10.));
+        let (n_cols, fw) = cols(shell, 190., 14.);
+        let (cov_w, cov_h) = (fw - 18., ((fw - 18.) * 10. / 16.).floor());
+        let mut cells: Vec<gpui::AnyElement> = vec![];
         for (n, f) in view.folders.iter().enumerate() {
             let target = f.path;
-            let mut covers = div().flex().gap(px(2.));
-            for &c in &f.covers {
-                covers = covers.child(thumb(st, &st.shots[c].name, 48., 48.));
-            }
-            row = row.child(
+            // .shots-folder-covers: 1 fills, 2 side by side, 3 = one tall + two, 4 = 2x2 (3px gaps)
+            let (hw, hh) = (((cov_w - 3.) / 2.).floor(), ((cov_h - 3.) / 2.).floor());
+            let names: Vec<&str> = f.covers.iter().take(4).map(|&c| st.shots[c].name.as_str()).collect();
+            let covers = match names.as_slice() {
+                [a] => div().child(thumb(st, a, cov_w, cov_h, 0.)),
+                [a, b] => div().flex().gap(px(3.)).child(thumb(st, a, hw, cov_h, 0.)).child(thumb(st, b, hw, cov_h, 0.)),
+                [a, b, c] => div().flex().gap(px(3.)).child(thumb(st, a, hw, cov_h, 0.)).child(div().flex().flex_col().gap(px(3.)).child(thumb(st, b, hw, hh, 0.)).child(thumb(st, c, hw, hh, 0.))),
+                [a, b, c, d, ..] => div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(div().flex().gap(px(3.)).child(thumb(st, a, hw, hh, 0.)).child(thumb(st, b, hw, hh, 0.)))
+                    .child(div().flex().gap(px(3.)).child(thumb(st, c, hw, hh, 0.)).child(thumb(st, d, hw, hh, 0.))),
+                [] => div(),
+            };
+            cells.push(
                 div()
                     .id(SharedString::from(format!("folder-{n}")))
                     .debug_selector(move || format!("folder-{n}"))
-                    .w(px(220.))
+                    .w(px(fw))
                     .flex_none()
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .p(px(10.))
-                    .rounded(px(10.))
+                    .p(px(8.))
+                    .rounded(px(R_MD))
                     .bg(bg_panel())
                     .border_1()
-                    .border_color(line_subtle())
+                    .border_color(line())
                     .cursor_pointer()
-                    .hover(|s| s.bg(bg_hover()))
-                    .child(covers)
-                    .child(div().flex().flex_col().child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(f.label.clone())).child(note(f.sub.clone())))
+                    .hover(|s| s.border_color(line_accent()))
+                    .child(div().w(px(cov_w)).h(px(cov_h)).rounded(px(R_SM)).overflow_hidden().bg(bg_void()).child(covers))
+                    .child(
+                        div()
+                            .flex()
+                            .items_end()
+                            .justify_between()
+                            .gap(px(8.))
+                            .px(px(4.))
+                            .pb(px(2.))
+                            .child(div().font_family(crate::ui::DISPLAY).font_weight(FontWeight::BOLD).text_size(crate::ui::rem(0.96)).text_color(text()).child(f.label.clone()))
+                            .child(div().whitespace_nowrap().text_size(crate::ui::rem(0.72)).text_color(text_mute()).child(f.sub.clone())),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.shots.viewing = None;
                         this.shots.path = target;
                         cx.notify();
-                    })),
+                    }))
+                    .into_any_element(),
             );
         }
+        let row = rows(n_cols, 14., cells);
         page = page.child(row);
     }
     page

@@ -1,4 +1,4 @@
-//! Port of electron/capeReview.cjs: moderated custom capes. A cape goes to exorcism.site for
+//! Port of electron/capeReview.cjs: moderated custom capes. A cape goes to xrcsm.online for
 //! review and other X Client players see it only once a moderator approves it.
 //!
 //! Ownership is proven with the account's Mojang player certificate: the launcher signs a
@@ -18,12 +18,12 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
-const DEFAULT_API: &str = "https://exorcism.site/xclient";
+const DEFAULT_API: &str = "https://xrcsm.online/xclient";
 const MOJANG_CERTS: &str = "https://api.minecraftservices.com/player/certificates";
 const UA: &str = "X-Client launcher";
 const OSSL_UNSUPPORTED: &str = "error:1E08010C:DECODER routines::unsupported";
 
-/// `process.env.XCLIENT_CAPE_API || 'https://exorcism.site/xclient'`.
+/// `process.env.XCLIENT_CAPE_API || 'https://xrcsm.online/xclient'`.
 pub fn api_base() -> String {
     std::env::var("XCLIENT_CAPE_API").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| DEFAULT_API.into())
 }

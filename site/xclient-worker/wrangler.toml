@@ -5,6 +5,9 @@ workers_dev = false
 
 # Only /xclient paths — the rest of exorcism.site stays on its existing Worker.
 routes = [
+  { pattern = "xrcsm.online/xclient", zone_name = "xrcsm.online" },
+  { pattern = "xrcsm.online/xclient/*", zone_name = "xrcsm.online" },
+  # Old domain, kept so already-installed copies can still update if it comes back.
   { pattern = "exorcism.site/xclient", zone_name = "exorcism.site" },
   { pattern = "exorcism.site/xclient/*", zone_name = "exorcism.site" },
 ]

@@ -233,7 +233,8 @@ mod tests {
 use crate::mods::btn;
 use crate::settings::{card, chip, row_copy, section, toggle};
 use crate::shell::Shell;
-use gpui::{Context, div, prelude::*, px};
+use crate::theme::px;
+use gpui::{Context, div, prelude::*};
 
 impl Shell {
     /// Look for windows and microphones once per visit (ffmpeg and PowerShell, off the UI thread).
@@ -322,6 +323,61 @@ impl Shell {
         })
         .detach();
     }
+}
+
+/// Settings' Recording section: RecordingPanel `devicesOnly` (source, microphone, save folder).
+pub fn settings_card(shell: &mut Shell, cx: &mut Context<Shell>) -> gpui::Div {
+    use crate::chrome::Menu;
+    use crate::ui::rem;
+    shell.scan_recording(cx);
+    let r = &shell.rec;
+    let inc = r.include_mic;
+    let src = if r.sources.is_empty() { "No sources found. Refresh".to_string() } else { r.source.chars().take(40).collect() };
+    let mic = if r.mic.is_empty() { "No microphone".to_string() } else { r.mic.chars().take(40).collect() };
+    let dir = recording::recordings_dir(&data::app_data().to_string_lossy()).unwrap_or_default();
+    let shown_dir = if dir.is_empty() { "%APPDATA%\\.xclient\\recordings".to_string() } else { dir.clone() };
+    let sep = |d: gpui::Div| d.flex().flex_col().mt(px(12.)).pt(px(12.)).border_t_1().border_color(crate::theme::line_subtle());
+    let line = |copy: gpui::Div, ctl: gpui::Div| div().flex().items_center().justify_between().gap(px(16.)).child(copy.flex_1()).child(ctl);
+    section("Recording", "Device options for capture. Start/Stop lives in the title bar (and in-game Mod Menu).").child(
+        card()
+            .child(line(
+                row_copy("Capture source", "Prefer the Minecraft window when the game is open."),
+                div().flex().items_center().gap(px(8.)).child(shell.picker("rec-source", "", src, Menu::RecSource, cx)).child(btn("rec-rescan".into(), "Refresh", false, false).on_click(cx.listener(|this, _, _, cx| {
+                    this.rec.scanned = false;
+                    this.scan_recording(cx);
+                    cx.notify();
+                }))),
+            ))
+            .child(sep(div()).child(line(
+                row_copy("Microphone", "Included in the recording audio track."),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .id("rec-mic-on")
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .cursor_pointer()
+                            .text_size(rem(0.8))
+                            .child(div().size(px(14.)).rounded(px(3.)).border_1().border_color(crate::theme::line_strong()).when(inc, |d| d.bg(crate::theme::accent())))
+                            .child("Use mic")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.rec.include_mic = !inc;
+                                ui_prefs::set_str("recIncludeMic", if inc { "no" } else { "yes" });
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().when(!inc, |d| d.opacity(0.5)).child(shell.picker("rec-mic", "", mic, Menu::RecMic, cx))),
+            )))
+            .child(sep(div()).child(
+                div().flex().flex_col().items_start().gap(px(10.)).child(row_copy("Save folder", "").child(div().font_family("Consolas").text_size(rem(0.76)).text_color(crate::theme::accent_bright()).child(shown_dir))).child(btn("rec-open".into(), "Open folder", false, false).on_click(move |_, _, _| {
+                    let _ = Command::new("explorer").arg(&dir).spawn();
+                })),
+            )),
+    )
 }
 
 /// The Settings card.

@@ -262,10 +262,94 @@ pub fn claim_disk_items(state: &mut Value, disk: &[Value], now_ms: f64) -> bool 
         claimed.push(id);
         changed = true;
     }
-    if !claimed.is_empty() {
-        add_to_active_profile(state, &claimed);
+    if claimed.is_empty() {
+        return changed;
     }
-    changed
+    // useLibrary: dedupe the library, then the active profile *owns* the new rows (additive);
+    // nothing is enabled by a scan. Every profile's ids follow the dedupe.
+    let remap = dedupe(state);
+    let active = s(state, "activeProfileId");
+    if let Some(list) = state.get_mut("profiles").and_then(Value::as_array_mut) {
+        for p in list.iter_mut() {
+            let v = p.clone();
+            let Some(o) = p.as_object_mut() else { continue };
+            let map = |l: Vec<String>| l.into_iter().map(|id| remap.get(&id).cloned().unwrap_or(id)).collect::<Vec<_>>();
+            let mut owned = map(ids(&v, "ownedIds"));
+            let mut enabled = map(ids(&v, "enabledIds"));
+            if s(&v, "id") == active {
+                for id in &claimed {
+                    owned.push(remap.get(id).cloned().unwrap_or_else(|| id.clone()));
+                }
+                let set: std::collections::HashSet<String> = owned.iter().cloned().collect();
+                enabled.retain(|id| set.contains(id));
+            }
+            set_ids(o, "ownedIds", owned);
+            set_ids(o, "enabledIds", enabled);
+        }
+    }
+    true
+}
+
+/// applyLibraryDedupe (useLibrary hydration): fold duplicate rows and point every profile's ids at
+/// the kept row. True when something changed.
+pub fn apply_dedupe(state: &mut Value) -> bool {
+    let remap = dedupe(state);
+    if remap.is_empty() {
+        return false;
+    }
+    if let Some(list) = state.get_mut("profiles").and_then(Value::as_array_mut) {
+        for p in list.iter_mut() {
+            let v = p.clone();
+            let Some(o) = p.as_object_mut() else { continue };
+            for k in ["ownedIds", "enabledIds"] {
+                let l: Vec<String> = ids(&v, k).into_iter().map(|id| remap.get(&id).cloned().unwrap_or(id)).collect();
+                set_ids(o, k, l);
+            }
+        }
+    }
+    true
+}
+
+/// dedupeLibraryItems: rows with the same id keep the first; rows for the same file keep the
+/// Modrinth one (or any non-disk row, or the first). Returns old id -> kept id.
+pub fn dedupe(state: &mut Value) -> std::collections::HashMap<String, String> {
+    use std::collections::{HashMap, HashSet};
+    let mut remap = HashMap::new();
+    let Some(lib) = state.get_mut("library").and_then(Value::as_array_mut) else { return remap };
+    let mut seen = HashSet::new();
+    lib.retain(|i| seen.insert(s(i, "id")));
+    let mut groups: Vec<(String, Vec<usize>)> = vec![];
+    for (n, i) in lib.iter().enumerate() {
+        if let Some(k) = file_key(i) {
+            match groups.iter_mut().find(|g| g.0 == k) {
+                Some(g) => g.1.push(n),
+                None => groups.push((k, vec![n])),
+            }
+        }
+    }
+    let mut drop = HashSet::new();
+    for (_, g) in groups.iter().filter(|g| g.1.len() > 1) {
+        let id = |n: usize| s(&lib[n], "id");
+        let canon = g
+            .iter()
+            .copied()
+            .find(|&n| s(&lib[n], "source") == "modrinth" && id(n).starts_with("mr"))
+            .or_else(|| g.iter().copied().find(|&n| !id(n).starts_with("disk-")))
+            .unwrap_or(g[0]);
+        for &n in g {
+            if n != canon {
+                remap.insert(id(n), id(canon));
+                drop.insert(n);
+            }
+        }
+    }
+    let mut n = 0;
+    lib.retain(|_| {
+        let keep = !drop.contains(&n);
+        n += 1;
+        keep
+    });
+    remap
 }
 
 /// After a mod pack installs: its row points at the saved archive and takes the pack's
@@ -604,6 +688,43 @@ pub fn set_profile_field(state: &mut Value, key: &str, value: Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// useLibrary's rescan: found files are owned by the active profile, never enabled, and a disk
+    /// row for a file the library already knows (by name) folds into the Modrinth row.
+    #[test]
+    fn disk_scan_owns_but_does_not_enable() {
+        let mut st = json!({
+            "activeProfileId": "a",
+            "library": [{ "id": "mr-1", "source": "modrinth", "kind": "mod", "fileName": "zoomify-2.17.1.jar" }],
+            "profiles": [{ "id": "a", "ownedIds": ["mr-1"], "enabledIds": ["mr-1"] }, { "id": "b", "ownedIds": [], "enabledIds": [] }]
+        });
+        let disk = vec![
+            json!({ "kind": "mod", "fileName": "zoomify-2.17.0.jar", "filePath": "C:/m/zoomify-2.17.0.jar", "size": 5 }),
+            json!({ "kind": "mod", "fileName": "Zoomify-2.17.1.jar", "filePath": "C:/m/Zoomify-2.17.1.jar", "size": 6 }),
+        ];
+        assert!(claim_disk_items(&mut st, &disk, 1.0));
+        let lib = st["library"].as_array().unwrap();
+        assert_eq!(lib.len(), 2, "the same file name joins the existing row");
+        assert_eq!(st["profiles"][0]["ownedIds"], json!(["mr-1", "disk-mod-zoomify-2.17.0.jar-5"]));
+        assert_eq!(st["profiles"][0]["enabledIds"], json!(["mr-1"]), "a scan never turns a mod on");
+        assert_eq!(st["profiles"][1]["ownedIds"], json!([]));
+
+        // Two rows for one file: the Modrinth one stays and profiles follow it.
+        let mut st = json!({
+            "activeProfileId": "a",
+            "library": [
+                { "id": "disk-mod-x.jar-1", "source": "local", "kind": "mod", "fileName": "x.jar" },
+                { "id": "mr-x", "source": "modrinth", "kind": "mod", "fileName": "X.jar" }
+            ],
+            "profiles": [{ "id": "a", "ownedIds": ["disk-mod-x.jar-1"], "enabledIds": ["disk-mod-x.jar-1"] }]
+        });
+        let disk = vec![json!({ "kind": "mod", "fileName": "y.jar", "filePath": "C:/m/y.jar", "size": 1 })];
+        assert!(claim_disk_items(&mut st, &disk, 1.0));
+        let ids: Vec<String> = st["library"].as_array().unwrap().iter().map(|i| s(i, "id")).collect();
+        assert_eq!(ids, vec!["disk-mod-y.jar-1", "mr-x"]);
+        assert_eq!(st["profiles"][0]["ownedIds"], json!(["mr-x", "disk-mod-y.jar-1"]));
+        assert_eq!(st["profiles"][0]["enabledIds"], json!(["mr-x"]));
+    }
 
     fn state() -> Value {
         json!({

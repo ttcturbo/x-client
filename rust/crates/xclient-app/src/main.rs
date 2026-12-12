@@ -8,6 +8,11 @@
 //! `XCLIENT_APPDATA=<dir>` points it at a copy of `%APPDATA%` instead of the real one.
 
 mod about;
+mod assets;
+mod chrome;
+mod svgimg;
+mod ui;
+mod versions;
 mod browse;
 mod actions;
 mod applog;
@@ -26,6 +31,8 @@ mod share;
 mod skins;
 mod shaders;
 mod shell;
+mod shots;
+mod taskbar;
 mod discord;
 mod incompat;
 mod moddetail;
@@ -65,11 +72,20 @@ fn main() {
         return;
     }
     let smoke = std::env::args().any(|a| a == "--smoke");
+    let shots = shots::dir().is_some();
     if !smoke {
+        let ap = xclient_core::appearance::load_appearance(&data::app_data());
+        theme::set_accent_hex(ap["accentColor"].as_str().unwrap_or("#a855f7"));
+        theme::set_ui_scale(ap["uiScale"].as_f64().unwrap_or(100.0));
+    }
+    if !smoke && !shots {
+        // Clicking the taskbar pin while X Client is open brings that window forward instead.
+        if !taskbar::claim() {
+            return;
+        }
         let dir = data::app_data();
         applog::init(&dir);
         discord::start();
-        theme::set_accent_hex(xclient_core::appearance::load_appearance(&dir)["accentColor"].as_str().unwrap_or("#a855f7"));
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
         applog::info(&format!("X Client native {} starting: exe {exe}, appData {}", env!("XCLIENT_VERSION"), dir.display()));
         payload::install();
@@ -77,13 +93,16 @@ fn main() {
         winshell::refresh();
         updater::start();
     }
-    Application::new().run(move |cx: &mut App| {
+    Application::new().with_assets(assets::Assets).run(move |cx: &mut App| {
+        if let Err(e) = cx.text_system().add_fonts(vec![std::borrow::Cow::Borrowed(ui::PIXEL_TTF)]) {
+            eprintln!("pixel font: {e}");
+        }
         cx.on_app_quit(|_| async {
             updater::before_quit();
         })
         .detach();
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
-        cx.open_window(
+        let window = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions { title: Some("X Client".into()), appears_transparent: true, traffic_light_position: None }),
@@ -93,6 +112,11 @@ fn main() {
             |window, cx| cx.new(|cx| shell::Shell::new(smoke, window, cx)),
         )
         .expect("open window");
+        // So "Pin to taskbar" pins X Client itself, named and with its icon.
+        taskbar::label_windows();
+        if let Some(out) = shots::dir() {
+            shots::run(window, out, cx);
+        }
         cx.activate(true);
     });
 }

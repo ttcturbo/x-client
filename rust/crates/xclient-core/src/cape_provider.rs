@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 const CACHE_DIR_NAME: &str = "cape-provider-cache";
 
 fn api_base() -> String {
-    std::env::var("XCLIENT_CAPE_API").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://exorcism.site/xclient".into())
+    std::env::var("XCLIENT_CAPE_API").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "https://xrcsm.online/xclient".into())
 }
 
 /// Where Cape Provider fetches X Client capes (`$id` is filled in by the mod).

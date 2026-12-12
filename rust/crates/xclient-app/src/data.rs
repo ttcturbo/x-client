@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 use xclient_core::{auth, js, launcher_store, playtime::Playtime};
 
 /// `%APPDATA%`, or `XCLIENT_APPDATA` to point the app at a copy of the data.
+/// Tests that point XCLIENT_APPDATA at their own folder hold this, so they run one at a time.
+#[cfg(test)]
+pub static TEST_APPDATA: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn app_data() -> PathBuf {
     std::env::var_os("XCLIENT_APPDATA")
         .or_else(|| std::env::var_os("APPDATA"))
@@ -21,11 +25,14 @@ pub struct Profile {
     pub loader: String,
     pub memory_gb: f64,
     pub enabled: Vec<String>,
+    /// ownedIds: what the profile's My Mods / packs pages list.
+    pub owned: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Account {
     pub name: String,
+    pub uuid: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -35,6 +42,8 @@ pub struct Snapshot {
     /// Library items: (id, kind).
     pub library: Vec<(String, String)>,
     pub account: Option<Account>,
+    /// Every saved Microsoft account (the active one too).
+    pub accounts: Vec<Account>,
     pub total_ms: f64,
     pub session_ms: f64,
 }
@@ -45,7 +54,25 @@ fn s(v: &Value, k: &str) -> String {
 
 /// The React app's default profile when nothing is saved yet.
 fn default_profile() -> Profile {
-    Profile { id: "default".into(), name: "Default".into(), mc_version: "1.21.4".into(), loader: "fabric".into(), memory_gb: 4.0, enabled: vec![] }
+    Profile { id: "default".into(), name: "Default".into(), mc_version: "1.21.4".into(), loader: "fabric".into(), memory_gb: 4.0, enabled: vec![], owned: vec![] }
+}
+
+/// A first run has no launcher-state.json yet, while the window already shows the Default
+/// profile. Write that profile out before the first change, so adding a mod (or anything else)
+/// works on a fresh install instead of being refused.
+pub fn ensure_profile(state: &mut Value) {
+    if !state.is_object() {
+        *state = serde_json::json!({});
+    }
+    let has = state.get("profiles").and_then(Value::as_array).is_some_and(|l| l.iter().any(Value::is_object));
+    if !has {
+        let p = default_profile();
+        state["profiles"] = serde_json::json!([{
+            "id": p.id, "name": p.name, "mcVersion": p.mc_version, "loader": p.loader,
+            "memoryMaxGb": p.memory_gb, "ownedIds": [], "enabledIds": [],
+        }]);
+        state["activeProfileId"] = Value::String(p.id);
+    }
 }
 
 impl Snapshot {
@@ -63,6 +90,7 @@ impl Snapshot {
                         mc_version: s(p, "mcVersion"),
                         loader: s(p, "loader"),
                         memory_gb: js::to_number(p.get("memoryMaxGb")),
+                        owned: p.get("ownedIds").or(p.get("enabledIds")).and_then(Value::as_array).map(|a| a.iter().map(|v| js::or_empty(Some(v))).collect()).unwrap_or_default(),
                         enabled: p.get("enabledIds").and_then(Value::as_array).map(|a| a.iter().map(|v| js::or_empty(Some(v))).collect()).unwrap_or_default(),
                     })
                     .collect()
@@ -81,7 +109,8 @@ impl Snapshot {
 
         let data = app_data.to_string_lossy().into_owned();
         let info = auth::get_account_info(&data);
-        let account = (info.get("signedIn") == Some(&Value::Bool(true))).then(|| Account { name: s(&info["profile"], "name") });
+        let account = (info.get("signedIn") == Some(&Value::Bool(true))).then(|| Account { name: s(&info["profile"], "name"), uuid: s(&info["profile"], "uuid") });
+        let accounts = info.get("accounts").and_then(Value::as_array).map(|l| l.iter().map(|a| Account { name: s(a, "name"), uuid: s(a, "uuid") }).collect()).unwrap_or_default();
         let mut pt = Playtime::new();
         let play = pt.get_playtime(app_data, &profiles[active].id);
         Self {
@@ -89,6 +118,7 @@ impl Snapshot {
             active,
             library,
             account,
+            accounts,
             total_ms: js::to_number(play.get("totalMs")).max(0.0),
             session_ms: js::to_number(play.get("sessionMs")).max(0.0),
         }
@@ -101,7 +131,13 @@ impl Snapshot {
     /// Enabled items of one kind in the active profile.
     pub fn enabled_count(&self, kind: &str) -> usize {
         let p = self.profile();
-        self.library.iter().filter(|(id, k)| k == kind && p.enabled.contains(id)).count()
+        self.library.iter().filter(|(id, k)| k == kind && p.owned.contains(id) && p.enabled.contains(id)).count()
+    }
+
+    /// Items of one kind the active profile owns (useLibrary's activeLibrary).
+    pub fn owned_count(&self, kind: &str) -> usize {
+        let p = self.profile();
+        self.library.iter().filter(|(id, k)| k == kind && p.owned.contains(id)).count()
     }
 }
 

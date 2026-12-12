@@ -5,7 +5,7 @@
 use crate::theme::*;
 use gpui::{
     App, ClipboardItem, Context, EventEmitter, FocusHandle, Focusable, IntoElement, KeyDownEvent, MouseButton, Render, SharedString, Window, div,
-    prelude::*, px,
+    prelude::*,
 };
 
 pub enum InputEvent {
@@ -22,6 +22,8 @@ pub struct TextInput {
     focus: FocusHandle,
     /// Enter adds a line (and a paste keeps its lines); the box is four rows tall.
     multiline: bool,
+    /// No box of its own (the top bar search draws the box around its icon and this).
+    pub bare: bool,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -34,7 +36,7 @@ impl Focusable for TextInput {
 
 impl TextInput {
     pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
-        Self { text: String::new(), cursor: 0, all_selected: false, placeholder: placeholder.into(), focus: cx.focus_handle(), multiline: false }
+        Self { text: String::new(), cursor: 0, all_selected: false, placeholder: placeholder.into(), focus: cx.focus_handle(), multiline: false, bare: false }
     }
 
     pub fn multiline(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
@@ -203,11 +205,8 @@ impl Render for TextInput {
             .items_center()
             .when(self.multiline, |d| d.min_h(px(84.)).items_start().py(px(7.)))
             .when(!self.multiline, |d| d.h(px(32.)))
-            .px(px(10.))
-            .rounded(px(6.))
-            .bg(bg_void())
-            .border_1()
-            .border_color(if focused { accent() } else { line() })
+            .when(!self.bare, |d| d.px(px(10.)).rounded(px(6.)).bg(bg_void()).border_1().border_color(if focused { accent() } else { line() }))
+            .when(self.bare, |d| d.pr(px(10.)))
             .text_size(px(13.))
             .cursor_text()
             .overflow_hidden()

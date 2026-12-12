@@ -1,5 +1,5 @@
 /**
- * Publish a new X Client build (the native Rust launcher) to exorcism.site/xclient.
+ * Publish a new X Client build (the native Rust launcher) to xrcsm.online/xclient.
  *
  *   node scripts/release.cjs               bump the patch version, build, upload
  *   node scripts/release.cjs --no-bump     publish the current version as-is
@@ -51,6 +51,8 @@ console.log(`Building X Client ${version}`);
 const zip = new AdmZip();
 zip.addLocalFolder(path.join(root, 'electron', 'assets'), 'electron/assets');
 zip.addLocalFolder(path.join(root, 'electron', 'overlay'), 'electron/overlay');
+for (const f of ['x-client-logo.png', 'totem-preview.png']) zip.addLocalFile(path.join(root, 'public', f), 'public');
+zip.addLocalFile(path.join(root, 'resources', 'icon.png'), 'resources');
 const ffmpeg = path.join(root, 'node_modules', 'ffmpeg-static', 'ffmpeg.exe');
 if (!fs.existsSync(ffmpeg)) throw new Error('ffmpeg-static is not installed (npm install)');
 zip.addLocalFile(ffmpeg);
@@ -89,4 +91,4 @@ try {
   console.warn(`(Could not refresh build/X-Client.exe: ${err.code || err.message}. Close X Client to update it.)`);
 }
 console.log(`\n${upload ? 'Published' : 'Built'} X Client ${version} · ${(buf.length / 1048576).toFixed(1)} MB · sha256 ${sha256}`);
-if (upload) console.log('https://exorcism.site/xclient');
+if (upload) console.log('https://xrcsm.online/xclient');

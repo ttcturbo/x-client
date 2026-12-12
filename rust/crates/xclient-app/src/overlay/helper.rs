@@ -320,6 +320,11 @@ fn make_invisible(window: &Window) {
 
 /// Grab the window's pixels (BGRA, opaque) with PrintWindow. Returns (width, height, bytes).
 pub fn grab(window: &Window) -> Option<(usize, usize, Vec<u8>)> {
+    grab_hwnd(hwnd(window) as isize)
+}
+
+/// The client area of any window of ours, as BGRA rows (PrintWindow, so it works off-screen too).
+pub fn grab_hwnd(h: isize) -> Option<(usize, usize, Vec<u8>)> {
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject};
@@ -327,7 +332,6 @@ pub fn grab(window: &Window) -> Option<(usize, usize, Vec<u8>)> {
         unsafe extern "system" {
             fn PrintWindow(hwnd: isize, hdc: isize, flags: u32) -> i32;
         }
-        let h = hwnd(window);
         let mut rc = std::mem::zeroed();
         GetClientRect(h as _, &mut rc);
         let (w, ht) = ((rc.right - rc.left) as usize, (rc.bottom - rc.top) as usize);
@@ -362,7 +366,7 @@ pub fn grab(window: &Window) -> Option<(usize, usize, Vec<u8>)> {
     }
     #[cfg(not(windows))]
     {
-        let _ = window;
+        let _ = h;
         None
     }
 }

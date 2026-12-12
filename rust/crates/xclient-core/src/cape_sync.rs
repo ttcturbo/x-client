@@ -1,6 +1,6 @@
 //! Port of electron/capeSync.cjs: wearing a custom cape (Cape Provider's local files, Essential's
 //! cosmetics switch, the saved active cape) and sending it for review (cape_review), plus the
-//! "on X Client" presence heartbeat on exorcism.site and the legacy Supabase presence file.
+//! "on X Client" presence heartbeat on xrcsm.online and the legacy Supabase presence file.
 //!
 //! Sign-in isn't ported yet (auth.cjs), so the app hands in `get_launch_auth` (for the review)
 //! and `get_account_info` (the player name when none is given): each answers like the Node call,
@@ -21,7 +21,7 @@ use std::time::Duration;
 
 pub const SUPABASE_URL: &str = "https://mtljucgqbhnptxncxapl.supabase.co";
 pub const BUCKET: &str = "xclient-capes";
-const DEFAULT_PRESENCE_API: &str = "https://exorcism.site/xclient/presence";
+const DEFAULT_PRESENCE_API: &str = "https://xrcsm.online/xclient/presence";
 
 /// 1×1 PNG: the cape bucket rejects JSON, so presence is an image object.
 const PRESENCE_PNG: &[u8] = &[
@@ -339,7 +339,7 @@ async fn heartbeat_legacy_presence(app_data: &str, uuid: Option<&Value>, resourc
     Ok(((200..300).contains(&status), status))
 }
 
-/// Tell exorcism.site (and the legacy Supabase file) that this player is on X Client.
+/// Tell xrcsm.online (and the legacy Supabase file) that this player is on X Client.
 /// `{ ok, status }`, or `{ ok: false, skipped: true, status: 0 }` while privacy is local-only.
 pub async fn heartbeat_presence(app_data: &str, uuid: Option<&Value>, resource_dirs: &[PathBuf]) -> Value {
     if !presence_sharing_enabled(app_data) {

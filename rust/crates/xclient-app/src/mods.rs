@@ -5,9 +5,9 @@
 
 use crate::data::{self, Snapshot};
 use crate::library::{self, Item, Removal};
-use crate::shell::Shell;
+use crate::shell::{Page, Shell};
 use crate::theme::*;
-use gpui::{Context, FontWeight, IntoElement, ObjectFit, PathPromptOptions, SharedString, div, img, prelude::*, px};
+use gpui::{Context, FontWeight, IntoElement, ObjectFit, PathPromptOptions, SharedString, div, img, prelude::*};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use xclient_core::{game_log, http, js, launcher_store, library_sync, mod_migrate};
@@ -63,9 +63,7 @@ impl Shell {
     pub(crate) fn edit_state<T>(&mut self, f: impl FnOnce(&mut Value) -> T) -> Result<T, String> {
         let dir = data::app_data();
         let mut state = load_state();
-        if !state.is_object() {
-            return Err("No launcher state yet: open the profile once in X Client".into());
-        }
+        data::ensure_profile(&mut state);
         let out = f(&mut state);
         self.mods.cache = None;
         launcher_store::save_launcher_state(&dir, &state).map_err(|e| format!("Could not save: {e}"))?;
@@ -77,6 +75,14 @@ impl Shell {
     pub(crate) fn scan_game_library(&mut self) {
         if cfg!(test) {
             return;
+        }
+        // Hydration first: useLibrary folds duplicate rows (same file) and saves that.
+        let mut st = load_state();
+        if st.is_object() && library::apply_dedupe(&mut st) {
+            let saved = launcher_store::save_launcher_state(&data::app_data(), &st);
+            crate::applog::info(&format!("folded duplicate library rows (saved: {})", saved.is_ok()));
+            self.mods.cache = None;
+            self.data = Snapshot::load(&data::app_data());
         }
         let app = data::app_data().to_string_lossy().into_owned();
         let Ok(r) = xclient_core::library_sync::scan_game_library_files(&app) else { return };
@@ -130,6 +136,57 @@ impl Shell {
             let _ = this.update(cx, |this, cx| this.add_files(kind, paths, cx));
         })
         .detach();
+    }
+
+    /// Files dragged onto the window from Explorer (or anywhere else). Each file goes where its
+    /// type belongs: .jar to mods, .mrpack to mod packs, and .zip to whichever of Resource Packs,
+    /// Shaders or Mod Packs is open, since a .zip could be any of those.
+    pub(crate) fn drop_files(&mut self, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
+        let ext = |p: &std::path::Path| p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let files: Vec<_> = paths.into_iter().filter(|p| p.is_file()).collect();
+        let pick = |want: &str| files.iter().filter(|p| ext(p) == want).cloned().collect::<Vec<_>>();
+        let (jars, mrpacks, zips) = (pick("jar"), pick("mrpack"), pick("zip"));
+        crate::applog::info(&format!("drop: {} jar, {} mrpack, {} zip, {} other", jars.len(), mrpacks.len(), zips.len(), files.len() - jars.len() - mrpacks.len() - zips.len()));
+        if jars.is_empty() && mrpacks.is_empty() && zips.is_empty() {
+            self.status = "Drop .jar mods, .mrpack mod packs, or .zip resource packs and shaders".into();
+            cx.notify();
+            return;
+        }
+        let zip_kind = match self.page {
+            Page::Resources => Some("resourcepack"),
+            Page::Shaders => Some("shader"),
+            Page::Packs => Some("modpack"),
+            _ => None,
+        };
+        let mut landed = None;
+        if !jars.is_empty() {
+            self.add_files("mod", jars, cx);
+            landed = Some(Page::Library);
+        }
+        let mut packs = mrpacks;
+        match zip_kind {
+            Some("modpack") => packs.extend(zips.iter().cloned()),
+            Some("resourcepack") => self.add_files("resourcepack", zips.clone(), cx),
+            Some(_) => self.add_shader_files(zips.clone(), cx),
+            None => {}
+        }
+        if !packs.is_empty() {
+            self.add_files("modpack", packs, cx);
+            landed = landed.or(Some(Page::Packs));
+        }
+        if zip_kind.is_none() && !zips.is_empty() {
+            self.status = "Open Resource Packs, Shaders or Mod Packs and drop .zip files there, so they go to the right place".into();
+            crate::applog::info(&self.status);
+        }
+        // Dropped somewhere unrelated (say Play): show where the files went.
+        if let Some(to) = landed {
+            if zip_kind.is_none() && !matches!(self.page, Page::Library | Page::Browse | Page::Packs) {
+                let status = self.status.clone();
+                self.navigate(to, cx);
+                self.status = status;
+            }
+        }
+        cx.notify();
     }
 
     pub(crate) fn add_files(&mut self, kind: &'static str, paths: Vec<std::path::PathBuf>, cx: &mut Context<Self>) {
@@ -364,58 +421,101 @@ impl Shell {
     }
 }
 
+/// `.btn` with `.btn-primary`, `.btn-danger` or `.btn-ghost` (index.css + handmade.css).
 pub(crate) fn btn(id: SharedString, label: impl Into<SharedString>, primary: bool, danger_style: bool) -> gpui::Stateful<gpui::Div> {
+    use crate::ui::{Btn, button};
     let sel = id.to_string();
-    div()
-        .id(id)
-        .debug_selector(move || sel.clone())
-        .flex_none()
-        .px(px(12.))
-        .py(px(6.))
-        .rounded(px(6.))
-        .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .cursor_pointer()
-        .when(primary, |d| d.bg(accent()).text_color(on_accent()).hover(|s| s.bg(accent_bright())))
-        .when(danger_style, |d| d.border_1().border_color(danger()).text_color(danger()).hover(|s| s.bg(gpui::rgba(0xef44441f))))
-        .when(!primary && !danger_style, |d| d.border_1().border_color(line()).hover(|s| s.bg(bg_hover())))
-        .child(label.into())
+    let kind = if primary { Btn::Primary } else if danger_style { Btn::Danger } else { Btn::Ghost };
+    button(id, label, kind, false).debug_selector(move || sel.clone())
 }
 
 pub(crate) fn note(text: impl Into<SharedString>) -> impl IntoElement {
-    div().flex_none().text_size(px(12.)).text_color(text_mute()).child(text.into())
+    div().flex_none().text_size(crate::ui::rem(0.78)).line_height(gpui::relative(1.4)).text_color(text_mute()).child(text.into())
 }
 
-fn source_color(source: &str) -> gpui::Rgba {
-    match source {
-        "modrinth" => gpui::rgb(0x1bd96a),
-        "curseforge" => gpui::rgb(0xf16436),
-        "fabric" => gpui::rgb(0xdbd0b4),
-        _ => text_dim(),
-    }
-}
-
-/// ImportZone: a title, a line about it and the Add files button.
+/// ImportZone's `.drop-zone`: a dashed box with the title in the pixel font, a line about it and Add files.
 pub(crate) fn drop_zone(id: &'static str, kind: &'static str, title: &'static str, subtitle: SharedString, cx: &mut Context<Shell>) -> impl IntoElement {
     div()
         .flex()
+        .flex_col()
         .items_center()
-        .justify_between()
-        .gap(px(16.))
-        .p(px(16.))
-        .rounded(px(10.))
+        .px(px(24.))
+        .py(px(32.))
+        .mb(px(18.))
+        .rounded(px(R_MD))
+        .border(px(1.5))
+        .border_dashed()
+        .border_color(line_strong())
+        .bg(gpui::Rgba { r: 0.078 + accent().r * 0.05, g: 0.078 + accent().g * 0.05, b: 0.082 + accent().b * 0.05, a: 1.0 })
+        .drag_over::<gpui::ExternalPaths>(|s, _, _, _| s.border_color(accent()).bg(accent_soft()))
+        .child(div().mb(px(6.)).font_family(crate::ui::DISPLAY).text_size(crate::ui::rem(0.96)).font_weight(FontWeight::BOLD).text_color(text()).child(title))
+        .child(div().mb(px(16.)).text_size(crate::ui::rem(0.85)).text_color(text_dim()).text_center().child(subtitle))
+        .child(btn(id.into(), "Add files", true, false).on_click(cx.listener(move |this, _, _, cx| this.import_files(kind, cx))))
+}
+
+/// `.empty`: a dashed panel with a centred note.
+pub(crate) fn empty(text: impl Into<SharedString>) -> impl IntoElement {
+    div()
+        .px(px(20.))
+        .py(px(44.))
+        .rounded(px(R_MD))
         .border_1()
+        .border_dashed()
         .border_color(line())
         .bg(bg_panel())
+        .text_center()
+        .text_size(crate::ui::rem(0.88))
+        .text_color(text_mute())
+        .child(text.into())
+}
+
+/// `.lib-row`: icon (or the initial), title and a line under it; the caller adds the tag and buttons.
+pub(crate) fn lib_row(id: String, enabled: bool, icon: Option<std::path::PathBuf>, title: &str, info: String) -> gpui::Stateful<gpui::Div> {
+    let initial = title.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
+    let sel = id.clone();
+    let icon = match icon {
+        Some(p) => div().size(px(40.)).flex_none().rounded(px(R_SM)).overflow_hidden().border_1().border_color(line()).bg(bg_elevated()).child(img(p).size_full().object_fit(ObjectFit::Cover)),
+        None => div()
+            .size(px(40.))
+            .flex_none()
+            .rounded(px(R_SM))
+            .border_1()
+            .border_color(line_accent())
+            .bg(accent_a(0.10))
+            .flex()
+            .items_center()
+            .justify_center()
+            .font_family(crate::ui::DISPLAY)
+            .font_weight(FontWeight::BOLD)
+            .text_size(crate::ui::rem(1.05))
+            .text_color(accent_bright())
+            .child(initial),
+    };
+    div()
+        .id(SharedString::from(id))
+        .debug_selector(move || sel.clone())
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .px(px(14.))
+        .py(px(11.))
+        .rounded(px(R_MD))
+        .bg(bg_panel())
+        .border_1()
+        .border_color(line())
+        .cursor_pointer()
+        .hover(|s| s.border_color(line_strong()).bg(bg_elevated()))
+        .when(!enabled, |d| d.opacity(0.55))
+        .child(icon)
         .child(
             div()
+                .flex_1()
+                .min_w_0()
                 .flex()
                 .flex_col()
-                .gap(px(2.))
-                .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).child(title))
-                .child(div().text_size(px(12.)).text_color(text_mute()).child(subtitle)),
+                .child(div().text_size(crate::ui::rem(0.9)).font_weight(FontWeight::SEMIBOLD).text_color(text()).truncate().child(title.to_string()))
+                .child(div().text_size(crate::ui::rem(0.75)).text_color(text_mute()).truncate().child(info)),
         )
-        .child(btn(id.into(), "Add files", true, false).on_click(cx.listener(move |this, _, _, cx| this.import_files(kind, cx))))
 }
 
 /// The line above My Mods and Resource Packs: what the update check found, and Update all.
@@ -434,11 +534,22 @@ pub(crate) fn update_bar(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoEle
         .items_center()
         .justify_between()
         .gap(px(12.))
-        .child(note(bar_note))
+        .mb(px(12.))
+        .px(px(14.))
+        .py(px(10.))
+        .rounded(px(R_MD))
+        .border_1()
+        .border_color(line())
+        .bg(bg_panel())
+        .child(div().min_w_0().text_size(crate::ui::rem(0.75)).text_color(text_mute()).child(bar_note))
         .child(
-            btn("update-all".into(), if busy { "Updating…" } else { "Update all" }, pending > 0 && !busy, false)
-                .when(pending == 0 || busy, |d| d.opacity(0.5).cursor_default())
-                .on_click(cx.listener(|this, _, _, cx| this.update_mods(None, cx))),
+            btn("update-all".into(), if busy { "Updating…" } else { "Update all" }, true, false)
+                .when(pending == 0 || busy, |d| d.opacity(0.42).cursor_default())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if pending > 0 && this.mods.updating.is_empty() {
+                        this.update_mods(None, cx)
+                    }
+                })),
         )
 }
 
@@ -492,30 +603,23 @@ impl Shell {
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let all = shell.mods.items(&shell.data.profile().id.clone());
     shell.ensure_update_check(&all, cx);
-    let mut page = div().flex().flex_col().gap(px(12.));
-    page = page.child(drop_zone("import-mods", "mod", "Import client mods", "Add .jar files from anywhere: Fabric, Forge, or NeoForge client mods.".into(), cx));
+    let mut page = div().flex().flex_col();
     page = page.child(update_bar(shell, cx));
+    page = page.child(drop_zone("import-mods", "mod", "Import client mods", "Drop in .jar files from anywhere: Fabric, Forge, or NeoForge client mods.".into(), cx));
 
     shell.ensure_icons(&all, cx);
     let query = shell.search.read(cx).text().to_string();
     let all_mods: Vec<Item> = all.into_iter().filter(|i| i.kind == "mod").collect();
     let mods: Vec<Item> = all_mods.iter().filter(|i| library::matches(i, &query, true)).cloned().collect();
     if !all_mods.is_empty() && mods.is_empty() {
-        return page.child(div().p(px(24.)).text_size(px(13.)).text_color(text_mute()).child(format!("No mods match \u{201c}{}\u{201d}.", query.trim())));
+        return page.child(empty(format!("No mods match \u{201c}{}\u{201d}.", query.trim())));
     }
     if mods.is_empty() {
-        return page.child(
-            div()
-                .p(px(24.))
-                .text_size(px(13.))
-                .text_color(text_mute())
-                .child("No mods on this profile yet. Browse or import a .jar. Mods only appear on the profile you add them to."),
-        );
+        return page.child(empty("No mods on this profile yet. Browse or import a .jar. Mods only appear on the profile you add them to."));
     }
 
-    let mut list = div().flex().flex_col().gap(px(6.));
+    let mut list = div().flex().flex_col().gap(px(8.));
     for (n, item) in mods.into_iter().enumerate() {
-        let initial = item.title.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
         let mut info = format!(
             "{} \u{b7} {} \u{b7} {} \u{b7} {}",
             if item.enabled { "Enabled" } else { "Disabled" },
@@ -529,90 +633,113 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         }
         let row_update = shell.mods.updates.get(&item.id).cloned();
         let update: gpui::AnyElement = if shell.mods.updating.contains(&item.id) {
-            btn(format!("updating-{n}").into(), "Updating\u{2026}", true, false).opacity(0.6).cursor_default().into_any_element()
-        } else if let Some(row) = row_update.as_ref().filter(|r| outdated(r)) {
+            btn(format!("updating-{n}").into(), "Updating\u{2026}", true, false).opacity(0.42).cursor_default().into_any_element()
+        } else if row_update.as_ref().is_some_and(outdated) {
             let id = item.id.clone();
-            let from = [js::or_empty(row.get("fromVersion")), js::or_empty(row.get("fromFile"))].into_iter().find(|s| !s.is_empty()).unwrap_or("Installed".into());
-            let to = [js::or_empty(row.get("toVersion")), js::or_empty(row.get("toFile"))].into_iter().find(|s| !s.is_empty()).unwrap_or_default();
-            div()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .child(note(format!("{from} \u{2192} {to}")))
-                .child(btn(format!("update-{n}").into(), "Update", true, false).on_click(cx.listener(move |this, _, _, cx| this.update_mods(Some(id.clone()), cx))))
+            btn(format!("update-{n}").into(), "Update", true, false)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.update_mods(Some(id.clone()), cx)
+                }))
                 .into_any_element()
         } else if let Some(row) = row_update {
             let st = js::or_empty(row.get("status"));
-            note(if st == "current" || st == "update" { "Up to date" } else { "No update found" }).into_any_element()
+            update_note(if st == "current" || st == "update" { "Up to date" } else { "No update found" }).into_any_element()
         } else {
             match shell.mods.check {
-                Check::Checking => note("Checking\u{2026}").into_any_element(),
-                Check::Failed => note("Can't check updates").into_any_element(),
+                Check::Checking => update_note("Checking\u{2026}").into_any_element(),
+                Check::Failed => update_note("Can't check updates").into_any_element(),
                 Check::Idle => div().into_any_element(),
             }
         };
         let toggle_item = item.clone();
         let remove_id = item.id.clone();
+        let detail = item_as_catalog(&item);
+        let icon = shell.mods.icons.get(&item.icon_url).cloned().flatten();
         list = list.child(
-            div()
-                .id(SharedString::from(format!("mod-row-{n}")))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .px(px(12.))
-                .py(px(10.))
-                .rounded(px(8.))
-                .bg(bg_panel())
-                .border_1()
-                .border_color(line_subtle())
-                .when(!item.enabled, |d| d.opacity(0.6))
-                .child(
-                    div()
-                        .size(px(40.))
-                        .flex_none()
-                        .rounded(px(8.))
-                        .bg(bg_elevated())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(16.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(text_dim())
-                        .overflow_hidden()
-                        .child(match shell.mods.icons.get(&item.icon_url).cloned().flatten() {
-                            Some(p) => img(p).size(px(40.)).object_fit(ObjectFit::Cover).into_any_element(),
-                            None => div().child(initial).into_any_element(),
-                        }),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).truncate().child(item.title.clone()))
-                        .child(div().text_size(px(11.)).text_color(text_mute()).truncate().child(info)),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .px(px(6.))
-                        .py(px(2.))
-                        .rounded(px(4.))
-                        .border_1()
-                        .border_color(source_color(&item.source))
-                        .text_size(px(10.))
-                        .text_color(source_color(&item.source))
-                        .child(item.source.clone()),
-                )
+            lib_row(format!("mod-row-{n}"), item.enabled, icon, &item.title, info)
+                .on_click(cx.listener(move |this, _, _, cx| this.open_detail(detail.clone(), cx)))
+                .child(crate::browse::tag(&item.source, if item.source == "modrinth" || item.source == "curseforge" || item.source == "fabric" { &item.source } else { "local" }))
                 .child(update)
                 .child(
-                    btn(format!("toggle-{n}").into(), if item.enabled { "Disable" } else { "Enable" }, !item.enabled, false)
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_mod(&toggle_item, cx))),
+                    btn(format!("toggle-{n}").into(), if item.enabled { "Disable" } else { "Enable" }, !item.enabled, false).on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_mod(&toggle_item, cx)
+                    })),
                 )
-                .child(btn(format!("remove-{n}").into(), "Remove", false, true).on_click(cx.listener(move |this, _, _, cx| this.remove_mod(&remove_id, cx)))),
+                .child(btn(format!("remove-{n}").into(), "Remove", false, true).on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.remove_mod(&remove_id, cx)
+                }))),
         );
     }
     page.child(list)
+}
+
+/// `.lib-update-note`.
+fn update_note(text: &'static str) -> impl IntoElement {
+    div().flex_none().whitespace_nowrap().text_size(crate::ui::rem(0.75)).text_color(text_mute()).child(text)
+}
+
+/// LibraryView / ImportZone's asCatalog: a library item as the detail window takes it.
+pub(crate) fn item_as_catalog(item: &Item) -> crate::browse::CatalogMod {
+    let slug = ["mrrp-", "mr-", "cf-", "fb-"].iter().find_map(|p| item.id.strip_prefix(p)).unwrap_or(&item.id).to_string();
+    crate::browse::CatalogMod {
+        id: item.id.clone(),
+        slug,
+        title: item.title.clone(),
+        description: item.description.clone(),
+        source: item.source.clone(),
+        kind: if item.kind == "resourcepack" { "resourcepack" } else { "mod" }.into(),
+        versions: if item.version.is_empty() { vec![] } else { vec![item.version.clone()] },
+        loaders: if item.loader.is_empty() { vec![] } else { vec![item.loader.clone()] },
+        client_side: "optional".into(),
+        icon_url: item.icon_url.clone(),
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod drop_tests {
+    use crate::shell::{Page, Shell};
+    use gpui::{ExternalPaths, FileDropEvent, TestAppContext, point, px};
+
+    /// Files dragged in from Explorer: a drop anywhere on the window reaches the shell, and a
+    /// .jar dropped on another tab is added to My Mods.
+    #[gpui::test]
+    fn dropping_files_on_the_window(cx: &mut TestAppContext) {
+        let dir = std::env::temp_dir().join(format!("xclient-drop-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        let _one_at_a_time = crate::data::TEST_APPDATA.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: tests that set the variable hold TEST_APPDATA.
+        unsafe { std::env::set_var("XCLIENT_APPDATA", dir.join("appdata")) };
+        let (shell, cx) = cx.add_window_view(|window, cx| Shell::new(true, window, cx));
+        cx.run_until_parked();
+
+        // The platform's drop, over the middle of the Play page.
+        let at = point(px(600.), px(400.));
+        cx.simulate_event(FileDropEvent::Entered { position: at, paths: ExternalPaths::default() });
+        cx.simulate_event(FileDropEvent::Pending { position: at });
+        cx.simulate_event(FileDropEvent::Submit { position: at });
+        let status = shell.read_with(cx, |s, _| s.status.to_string());
+        assert!(status.starts_with("Drop .jar mods"), "drop did not reach the shell: {status}");
+
+        let jar = dir.join("files").join("drop-test-1.0.0.jar");
+        std::fs::write(&jar, b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0").unwrap();
+        let readme = dir.join("files").join("readme.txt");
+        std::fs::write(&readme, b"hi").unwrap();
+        shell.update(cx, |s, cx| s.drop_files(vec![jar.clone(), readme], cx));
+        cx.run_until_parked();
+        let (page, status, found) = shell.read_with(cx, |s, _| {
+            let state = std::fs::read_to_string(dir.join("appdata").join(".xclient").join("launcher-state.json")).unwrap_or_default();
+            (s.page, s.status.to_string(), state.contains("drop-test-1.0.0.jar"))
+        });
+        assert_eq!(page, Page::Library, "should show My Mods after the drop");
+        assert!(status.contains("drop-test-1.0.0.jar"), "{status}");
+        assert!(found, "the mod was not saved to the library");
+        let _ = std::fs::remove_dir_all(&dir);
+        // Leave the shared game log as it was for the other window tests.
+        xclient_core::game_log::clear_logs();
+    }
 }

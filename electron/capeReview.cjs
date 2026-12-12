@@ -1,7 +1,7 @@
 /**
- * Moderated custom capes. A cape is sent to exorcism.site for review and other X Client
+ * Moderated custom capes. A cape is sent to xrcsm.online for review and other X Client
  * players only see it after a moderator approves it (Cape Provider loads
- * https://exorcism.site/xclient/capes/<uuid>.png, which serves approved capes only).
+ * https://xrcsm.online/xclient/capes/<uuid>.png, which serves approved capes only).
  *
  * Ownership is proven with the account's Mojang player certificate (the key Minecraft signs chat
  * with): the launcher signs a one-time serverId from the site plus the PNG hash, and the site
@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const API_BASE = process.env.XCLIENT_CAPE_API || 'https://exorcism.site/xclient';
+const API_BASE = process.env.XCLIENT_CAPE_API || 'https://xrcsm.online/xclient';
 const MOJANG_CERTS = 'https://api.minecraftservices.com/player/certificates';
 // Parity harness only: XCLIENT_HOST_PROXY sends fixed hosts to its fake server.
 const via = (url) => (process.env.XCLIENT_HOST_PROXY ? url.replace(/^https:\/\//,`${process.env.XCLIENT_HOST_PROXY}/`) : url);

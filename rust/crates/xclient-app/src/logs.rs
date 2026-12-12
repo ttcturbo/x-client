@@ -6,7 +6,7 @@ use crate::shell::Shell;
 use crate::theme::*;
 use crate::ui_prefs;
 use gpui::{
-    ClipboardItem, Context, FontWeight, IntoElement, ScrollStrategy, SharedString, UniformListScrollHandle, div, prelude::*, px, relative,
+    ClipboardItem, Context, FontWeight, IntoElement, ScrollStrategy, SharedString, UniformListScrollHandle, div, prelude::*, relative,
     uniform_list,
 };
 use serde_json::Value;
@@ -252,13 +252,28 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     if let Some(p) = crate::applog::path() {
         meta.push_str(&format!(" \u{b7} launcher log: {}", p.display()));
     }
-    let (live, live_color) = if shell.game_running {
-        ("Live", accent_bright())
+    let (live, on) = if shell.game_running {
+        ("LIVE", true)
     } else if st.crashed {
-        ("Crashed", danger())
+        ("CRASHED", false)
     } else {
-        ("Idle", text_mute())
+        ("IDLE", false)
     };
+    // .logs-live (.on: green with a dot; .crash: red text)
+    let badge = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .px(px(10.))
+        .py(px(3.))
+        .rounded(px(R_SM))
+        .border_1()
+        .text_size(crate::ui::rem(0.68))
+        .font_weight(FontWeight::SEMIBOLD)
+        .when(on, |d| d.border_color(alpha(success(), 0.38)).bg(alpha(success(), 0.14)).text_color(success()).child(div().size(px(6.)).rounded_full().bg(success())))
+        .when(!on, |d| d.border_color(line()).bg(bg_panel()).text_color(if st.crashed { gpui::rgb(0xfca5a5) } else { text_mute() }))
+        .child(live);
 
     let mut page = div().size_full().flex().flex_col().gap(px(10.));
     if st.crashed {
@@ -310,7 +325,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .min_w_0()
                     .text_size(px(12.))
                     .text_color(text_mute())
-                    .child(div().px(px(8.)).py(px(2.)).rounded(px(4.)).border_1().border_color(live_color).text_color(live_color).child(live))
+                    .child(badge)
                     .child(div().truncate().child(meta)),
             )
             .child(
@@ -340,9 +355,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     } else {
         None
     };
-    let console = div().flex_1().min_h_0().p(px(12.)).rounded(px(8.)).bg(bg_void()).border_1().border_color(line_subtle());
+    let console = div().flex_1().min_h_0().px(px(16.)).py(px(14.)).rounded(px(R_MD)).bg(bg_void()).border_1().border_color(line());
     let console = match empty {
-        Some(msg) => console.child(div().text_size(px(12.)).text_color(text_mute()).child(msg)),
+        Some(msg) => console.child(div().px(px(8.)).py(px(24.)).font_family("Consolas").text_size(crate::ui::rem(0.78)).text_color(text_mute()).child(msg)),
         None => console.child(
             uniform_list(
                 "log-lines",
@@ -354,9 +369,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                             div()
                                 .flex()
                                 .gap(px(10.))
-                                .h(px(18.))
+                                .h(crate::ui::rem(0.78 * 1.5))
                                 .whitespace_nowrap()
-                                .child(div().flex_none().w(px(84.)).text_color(text_mute()).child(l.time.clone()))
+                                .child(div().flex_none().w(px(72.)).text_color(text_mute()).child(l.time.clone()))
                                 .child(div().min_w_0().truncate().text_color(level_color(l)).child(if l.text.is_empty() { " ".into() } else { l.text.clone() }))
                         })
                         .collect::<Vec<_>>()
@@ -364,7 +379,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             )
             .size_full()
             .font_family("Consolas")
-            .text_size(px(12.))
+            .text_size(crate::ui::rem(0.78))
             .track_scroll(st.scroll.clone())
             .on_scroll_wheel(cx.listener(|this, _, _, cx| {
                 this.logs.user_scrolled = true;

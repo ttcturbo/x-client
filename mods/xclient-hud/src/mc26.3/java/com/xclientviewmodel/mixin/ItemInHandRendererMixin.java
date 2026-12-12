@@ -199,42 +199,38 @@ public abstract class ItemInHandRendererMixin {
     /** GreyLine draws the hands itself (with per-item grips) and follows our Show Hands toggle. */
     @Unique private static final boolean XCVM$GREYLINE = FabricLoader.getInstance().isModLoaded("greyline");
 
+    /** Items held round their middle rather than by one end. */
+    @Unique
+    private static boolean xcvm$heldMiddle(ItemStack stack) {
+        return stack.is(Items.BOW) || stack.is(Items.CROSSBOW) || stack.is(Items.TRIDENT) || stack.is(Items.TOTEM_OF_UNDYING);
+    }
+
     /**
-     * Where the fist closes on the held item, in the space before the item's own display transform, or null when the
-     * item has no model points to go by (special models). The item's display transform is run over its model points,
-     * the lowest point is the handle or bottom, and the fist sits just behind it.
+     * Where the fist closes on the held item, in the space the item is drawn in, or null when the item has no model
+     * points. visitExtents already runs every layer's display transform over its points (special models like the
+     * shield, banners and heads included), so they are used as they come.
      */
     @Unique
-    private static float[] xcvm$grip(ItemStackRenderState st, int side) {
+    private static float[] xcvm$grip(ItemStackRenderState st, ItemStack stack, int side) {
         try {
-            ItemStackRenderStateAccessor acc = (ItemStackRenderStateAccessor) (Object) st;
-            if (acc.xcvm$layerCount() < 1) return null;
-            ItemTransform t = ((LayerRenderStateAccessor) (Object) acc.xcvm$layers()[0]).xcvm$itemTransform();
-            boolean left = acc.xcvm$context().leftHand();
-            Matrix4f m = new Matrix4f();
-            if (t != null && t != ItemTransform.NO_TRANSFORM) {
-                float tx = t.translation().x(), ry = t.rotation().y(), rz = t.rotation().z();
-                if (left) {
-                    tx = -tx;
-                    ry = -ry;
-                    rz = -rz;
-                }
-                float d = 0.017453292F;
-                m.translate(tx, t.translation().y(), t.translation().z());
-                m.rotate(new Quaternionf().rotationXYZ(t.rotation().x() * d, ry * d, rz * d));
-                m.scale(t.scale().x(), t.scale().y(), t.scale().z());
-            }
-            m.translate(-0.5F, -0.5F, -0.5F);
             java.util.ArrayList<Vector3f> pts = new java.util.ArrayList<>();
-            Consumer<org.joml.Vector3fc> take = v -> pts.add(m.transformPosition(new Vector3f(v)));
+            Consumer<org.joml.Vector3fc> take = v -> pts.add(new Vector3f(v));
             st.visitExtents(take);
             if (pts.isEmpty()) return null;
             float minY = Float.MAX_VALUE, minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE;
+            float maxY = -Float.MAX_VALUE, minZ = Float.MAX_VALUE, maxZ = -Float.MAX_VALUE;
             for (Vector3f p : pts) {
                 minY = Math.min(minY, p.y);
+                maxY = Math.max(maxY, p.y);
                 minX = Math.min(minX, p.x);
                 maxX = Math.max(maxX, p.x);
+                minZ = Math.min(minZ, p.z);
+                maxZ = Math.max(maxZ, p.z);
             }
+            float cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
+            // the shield's handle is in the middle of its back, the side facing you
+            if (stack.is(Items.SHIELD)) return new float[] {cx, cy, maxZ - 0.02F};
+            if (xcvm$heldMiddle(stack)) return new float[] {cx, cy, cz};
             float sx = 0, sz = 0;
             int n = 0;
             for (Vector3f p : pts) {
@@ -267,15 +263,12 @@ public abstract class ItemInHandRendererMixin {
         int side = xcvm$side(player, hand);
         boolean ownAngle = xcvm$ownAngle(stack);
         boolean bow = stack.is(Items.BOW);
-        // a totem is held round its middle, so it sits in the centre of the fist
-        boolean totem = stack.is(Items.TOTEM_OF_UNDYING);
         ViewModelConfig cfg = ViewModelConfig.get();
-        float[] fist;
-        if (ownAngle || bow || totem) fist = new float[] {side * 0.07F, 0.2F, 0.07F};
-        else {
-            ItemStackRenderState st = hand == InteractionHand.MAIN_HAND ? hands.mainHandRenderState : hands.offHandRenderState;
-            fist = xcvm$grip(st, side);
-            if (fist == null) fist = stack.getItem() instanceof BlockItem ? new float[] {0.0F, -0.16F, 0.08F} : new float[] {side * 0.22F, -0.18F, 0.12F};
+        ItemStackRenderState st = hand == InteractionHand.MAIN_HAND ? hands.mainHandRenderState : hands.offHandRenderState;
+        float[] fist = xcvm$grip(st, stack, side);
+        if (fist == null) {
+            if (ownAngle || xcvm$heldMiddle(stack)) fist = new float[] {side * 0.07F, 0.2F, 0.07F};
+            else fist = stack.getItem() instanceof BlockItem ? new float[] {0.0F, -0.16F, 0.08F} : new float[] {side * 0.22F, -0.18F, 0.12F};
         }
         if (!XCVM$GREYLINE && cfg.showHands && !player.avatarRenderState.isInvisible) {
             pose.pushPose();
@@ -304,11 +297,11 @@ public abstract class ItemInHandRendererMixin {
         if (ownAngle || bow) {
             // the crossbow, trident or shield goes back to vanilla's angle round the fist; the bow, drawn corner to
             // corner on its picture, stands up straight in it and the crossbow tips up to point ahead
-            pose.translate(side * 0.07F, 0.2F, 0.07F);
+            pose.translate(fist[0], fist[1], fist[2]);
             if (ownAngle) XClientViewModel.unturn(pose, hand == InteractionHand.MAIN_HAND, side);
             if (bow) XClientViewModel.rot(pose, Axis.XP.rotationDegrees(-70.0F));
             if (stack.is(Items.CROSSBOW)) XClientViewModel.rot(pose, Axis.ZP.rotationDegrees(side * -45.0F));
-            pose.translate(-side * 0.07F, -0.2F, -0.07F);
+            pose.translate(-fist[0], -fist[1], -fist[2]);
         }
     }
 

@@ -5,7 +5,7 @@ use crate::input::{InputEvent, TextInput};
 use crate::mods::btn;
 use crate::shell::Shell;
 use crate::theme::*;
-use gpui::{Context, Entity, FontWeight, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, IntoElement, SharedString, div, prelude::*};
 use xclient_core::png;
 
 pub const N: usize = 16;

@@ -5,10 +5,10 @@
 //! loader. Resource packs also get the update bar, as in the React app.
 
 use crate::library::Item;
-use crate::mods::{btn, drop_zone, update_bar};
+use crate::mods::{btn, drop_zone, empty, item_as_catalog, lib_row, update_bar};
 use crate::shell::Shell;
 use crate::theme::*;
-use gpui::{Context, FontWeight, IntoElement, SharedString, div, prelude::*, px};
+use gpui::{Context, IntoElement, div, prelude::*};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -41,7 +41,7 @@ fn date(ms: f64) -> String {
 pub fn render(shell: &mut Shell, kind: Kind, cx: &mut Context<Shell>) -> impl IntoElement {
     let profile = shell.data.profile().clone();
     let all = shell.mods.items(&profile.id);
-    let mut page = div().flex().flex_col().gap(px(12.));
+    let mut page = div().flex().flex_col();
     page = match kind {
         Kind::ModPack => page.child(drop_zone(
             "import-packs",
@@ -67,68 +67,33 @@ pub fn render(shell: &mut Shell, kind: Kind, cx: &mut Context<Shell>) -> impl In
     let query = if kind == Kind::ResourcePack { shell.search.read(cx).text().to_string() } else { String::new() };
     let items: Vec<Item> = of_kind.iter().filter(|i| crate::library::matches(i, &query, false)).cloned().collect();
     if !of_kind.is_empty() && items.is_empty() {
-        return page.child(div().p(px(24.)).text_size(px(13.)).text_color(text_mute()).child(format!("Nothing matches \u{201c}{}\u{201d}.", query.trim())));
+        return page.child(empty(format!("Nothing matches \u{201c}{}\u{201d}.", query.trim())));
     }
     if items.is_empty() {
-        return page.child(
-            div()
-                .p(px(24.))
-                .text_size(px(13.))
-                .text_color(text_mute())
-                .child(format!("Nothing on this profile yet. Drop your own {} here. They only show on the profile you add them to.", kind.plural())),
-        );
+        return page.child(empty(format!("Nothing on this profile yet. Drop your own {} here. They only show on the profile you add them to.", kind.plural())));
     }
 
-    let mut list = div().flex().flex_col().gap(px(6.));
+    let mut list = div().flex().flex_col().gap(px(8.));
     for (n, item) in items.into_iter().enumerate() {
-        let initial = item.title.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
         let file = if item.file_name.is_empty() { item.source.clone() } else { item.file_name.clone() };
-        let file = if item.file_path.is_empty() { format!("{file} \u{b7} missing path, re-add it with Add files") } else { file };
-        let info = format!("{} \u{b7} {file} \u{b7} {} \u{b7} {}", if item.enabled { "Enabled" } else { "Disabled" }, item.version, date(item.added_at));
+        let file = if item.file_path.is_empty() { format!("{file} · missing path, re-add it with Add files") } else { file };
+        let info = format!("{} · {file} · {} · {}", if item.enabled { "Enabled" } else { "Disabled" }, item.version, date(item.added_at));
         let toggle_item = item.clone();
         let remove_id = item.id.clone();
+        let detail = item_as_catalog(&item);
         list = list.child(
-            div()
-                .id(SharedString::from(format!("pack-row-{n}")))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .px(px(12.))
-                .py(px(10.))
-                .rounded(px(8.))
-                .bg(bg_panel())
-                .border_1()
-                .border_color(line_subtle())
-                .when(!item.enabled, |d| d.opacity(0.6))
+            lib_row(format!("pack-row-{n}"), item.enabled, None, &item.title, info)
+                .on_click(cx.listener(move |this, _, _, cx| this.open_detail(detail.clone(), cx)))
                 .child(
-                    div()
-                        .size(px(40.))
-                        .flex_none()
-                        .rounded(px(8.))
-                        .bg(bg_elevated())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_size(px(16.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(text_dim())
-                        .child(initial),
+                    btn(format!("toggle-{n}").into(), if item.enabled { "Disable" } else { "Enable" }, !item.enabled, false).on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_mod(&toggle_item, cx)
+                    })),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.))
-                        .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).truncate().child(item.title.clone()))
-                        .child(div().text_size(px(11.)).text_color(text_mute()).truncate().child(info)),
-                )
-                .child(
-                    btn(format!("toggle-{n}").into(), if item.enabled { "Disable" } else { "Enable" }, !item.enabled, false)
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_mod(&toggle_item, cx))),
-                )
-                .child(btn(format!("remove-{n}").into(), "Remove", false, true).on_click(cx.listener(move |this, _, _, cx| this.remove_mod(&remove_id, cx)))),
+                .child(btn(format!("remove-{n}").into(), "Remove", false, true).on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.remove_mod(&remove_id, cx)
+                }))),
         );
     }
     page.child(list)

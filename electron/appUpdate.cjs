@@ -2,7 +2,7 @@
  * Self-update for the portable X-Client.exe.
  *
  * On start (packaged portable builds only) we read the release feed at
- * exorcism.site/xclient/latest.json. When it lists a newer version, the new exe is
+ * xrcsm.online/xclient/latest.json. When it lists a newer version, the new exe is
  * downloaded next to the running one in the background and checked against its SHA-256.
  * When X Client closes, a tiny hidden PowerShell script waits for it to exit, swaps the
  * file in place and (if asked) starts the new version.
@@ -12,7 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
-const FEED_URL = process.env.XCLIENT_UPDATE_FEED || 'https://exorcism.site/xclient/latest.json';
+const FEED_URL = process.env.XCLIENT_UPDATE_FEED || 'https://xrcsm.online/xclient/latest.json';
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 let state = { status: 'idle', current: null, latest: null, message: '' };

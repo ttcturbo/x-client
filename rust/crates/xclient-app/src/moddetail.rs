@@ -6,7 +6,7 @@ use crate::browse::{CatalogMod, format_downloads};
 use crate::mods::btn;
 use crate::shell::Shell;
 use crate::theme::*;
-use gpui::{Context, FontWeight, IntoElement, div, prelude::*, px};
+use gpui::{Context, FontWeight, IntoElement, div, prelude::*};
 use serde_json::Value;
 use xclient_core::{http, js};
 
