@@ -46,6 +46,7 @@ mod winshell;
 mod totems;
 mod ui_prefs;
 mod updater;
+mod sponsor;
 
 use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 

@@ -53,6 +53,8 @@ pub struct Shell {
     pub nav_seq: usize,
     pub data: Snapshot,
     pub servers: ServerList,
+    /// The sponsor banner on Home (see sponsor.rs).
+    pub sponsor: Option<crate::sponsor::Sponsor>,
     pub status: SharedString,
     /// The open picker or overflow menu (SelectMenu / NavOverflowMenu).
     pub(crate) open_menu: Option<crate::chrome::Menu>,
@@ -141,6 +143,7 @@ impl Shell {
             totems: crate::totems::TotemsState::new(cx),
             search,
             play: crate::play::PlayState::new(cx),
+            sponsor: crate::sponsor::load_cached(),
             viewport: (1280., 800.),
             content_scroll: gpui::ScrollHandle::new(),
         };
@@ -163,6 +166,7 @@ impl Shell {
         if !smoke {
             me.watch_recording_commands(cx);
             me.scan_game_library();
+            me.start_sponsor(cx);
         }
         if !smoke && xclient_core::appearance::load_appearance(&dir)["accentMode"] == "rainbow" {
             me.start_rainbow(cx);

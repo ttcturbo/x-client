@@ -634,7 +634,8 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         )
         .child(dl);
 
-    let mut side = div().id("side-panel").min_w(px(280.)).h_full().flex().flex_col().gap(px(12.)).overflow_y_scroll().child(servers).child(session);
+    let sponsor = shell.sponsor.clone().map(|s| crate::sponsor::banner(&s, cx));
+    let mut side = div().id("side-panel").min_w(px(280.)).h_full().flex().flex_col().gap(px(12.)).overflow_y_scroll().child(servers).children(sponsor).child(session);
     side.style().flex_grow = Some(0.85);
     side.style().flex_shrink = Some(1.);
     side.style().flex_basis = Some(gpui::Length::Definite(gpui::px(0.).into()));

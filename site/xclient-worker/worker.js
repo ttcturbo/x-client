@@ -259,6 +259,22 @@ export default {
       return new Response(obj.body, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' } });
     }
 
+    // The sponsor banner on X Client's Home page (set with scripts/sponsor.cjs).
+    if (p === '/sponsor.json') {
+      const obj = await env.RELEASES.get('sponsor.json');
+      if (!obj) return Response.json({ error: 'no sponsor' }, { status: 404, headers: { 'cache-control': 'public, max-age=60' } });
+      return new Response(obj.body, { headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' } });
+    }
+
+    const ad = p.match(/^\/sponsor\/([A-Za-z0-9_-]+\.(png|jpg|gif|webp))$/);
+    if (ad) {
+      const obj = await env.RELEASES.get(`sponsor/${ad[1]}`);
+      if (!obj) return new Response('Not found', { status: 404 });
+      const type = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[ad[2]];
+      // each ad gets a new file name, so the image itself never changes
+      return new Response(obj.body, { headers: { 'content-type': type, 'cache-control': 'public, max-age=86400' } });
+    }
+
     const capes = await handleCapes(request, env, ctx, p, url);
     if (capes) return capes;
 
