@@ -89,3 +89,5 @@ low_fire
 toggle_sneak
 snaplook
 low_health_warning
+no_hand_sway
+self_nametag

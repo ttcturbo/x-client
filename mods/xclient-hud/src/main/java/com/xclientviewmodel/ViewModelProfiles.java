@@ -72,6 +72,8 @@ public final class ViewModelProfiles {
         if (c.mainHand == null) c.mainHand = new ViewModelConfig.Hand();
         if (c.offHand == null) c.offHand = new ViewModelConfig.Hand();
         if (c.swingMode == null) c.swingMode = ViewModelConfig.SwingMode.DEFAULT;
+        c.mainHand.prune();
+        c.offHand.prune();
         return c;
     }
 

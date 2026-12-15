@@ -103,6 +103,8 @@ const I = {
   toggle_sneak: '<circle cx="12" cy="4" r="2"/><path d="M9 21l1-5-3-3 2-5 4 2 3 3M14 21l-1-5"/><path d="M4 21h16"/>',
   snaplook: '<path d="M1 4v6h6"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/><circle cx="12" cy="12" r="2"/>',
   low_health_warning: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8Z"/><path d="M12 9v4M12 16h.01"/>',
+  no_hand_sway: '<path d="M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3"/><path d="M5 5l14 14"/>',
+  self_nametag: '<rect x="6" y="2" width="12" height="5" rx="1.5"/><circle cx="12" cy="12.5" r="3"/><path d="M6 22v-.5a4.5 4.5 0 0 1 4.5-4.5h3a4.5 4.5 0 0 1 4.5 4.5v.5"/>',
 };
 
 module.exports = { ICONS: I, ORDER: Object.keys(I), CELL: 128, COLS: 8 };

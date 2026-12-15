@@ -280,19 +280,18 @@ public abstract class ItemInHandRendererMixin {
             pose.popPose();
         }
         // the item on its own: moved, turned and sized about the fist, while the fist stays put
-        ViewModelConfig.Hand h = cfg.hand(hand == InteractionHand.MAIN_HAND);
+        // (only this item's own settings; GreyLine draws its arm after this, so those wait until the item is drawn)
+        ViewModelConfig.ItemAdjust ia = cfg.hand(hand == InteractionHand.MAIN_HAND).item(stack);
         float w = xcvm$strength(hand);
-        if (w > 0 && !h.itemIsDefault()) {
-            pose.translate(w * h.itemX * side, w * h.itemY, w * h.itemZ);
-            pose.translate(fist[0], fist[1], fist[2]);
-            if (h.itemPitch != 0) XClientViewModel.rot(pose, Axis.XP.rotationDegrees(w * h.itemPitch));
-            if (h.itemYaw != 0) XClientViewModel.rot(pose, Axis.YP.rotationDegrees(w * h.itemYaw * side));
-            if (h.itemRoll != 0) XClientViewModel.rot(pose, Axis.ZP.rotationDegrees(w * h.itemRoll * side));
-            if (h.itemScale != 1.0F) {
-                float s = 1.0F + (h.itemScale - 1.0F) * w;
-                pose.scale(s, s, s);
+        XClientViewModel.dropPending();
+        if (w > 0 && ia != null) {
+            if (XCVM$GREYLINE) {
+                PoseStack local = new PoseStack();
+                XClientViewModel.itemAdjust(local, ia, side, w, fist[0], fist[1], fist[2]);
+                XClientViewModel.deferItem(pose, local);
+            } else {
+                XClientViewModel.itemAdjust(pose, ia, side, w, fist[0], fist[1], fist[2]);
             }
-            pose.translate(-fist[0], -fist[1], -fist[2]);
         }
         if (ownAngle || bow) {
             // the crossbow, trident or shield goes back to vanilla's angle round the fist; the bow, drawn corner to
@@ -303,6 +302,14 @@ public abstract class ItemInHandRendererMixin {
             if (stack.is(Items.CROSSBOW)) XClientViewModel.rot(pose, Axis.ZP.rotationDegrees(side * -45.0F));
             pose.translate(-fist[0], -fist[1], -fist[2]);
         }
+    }
+
+    /** An item-only setting that never reached its item must not land on something else. */
+    @Inject(method = "submitArmWithItem", at = @At("TAIL"))
+    private void xcvm$dropPending(PlayerRenderState player, FirstPersonHandsAndItemsRenderState hands, float frameInterp, float xRot, InteractionHand hand,
+            float attack, ItemStack stack, float inverseArmHeight, PoseStack pose, SubmitNodeCollector collector,
+            int light, CallbackInfo ci) {
+        XClientViewModel.dropPending();
     }
 
     @Shadow

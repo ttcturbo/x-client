@@ -226,23 +226,22 @@ public abstract class ItemInHandRendererMixin {
             pose.popPose();
         }
         // the item on its own: moved, turned and sized about the fist, while the fist stays put
-        ViewModelConfig.Hand ih = ViewModelConfig.get().hand(hand == InteractionHand.MAIN_HAND);
+        // (only this item's own settings; GreyLine draws its arm after this, so those wait until the item is drawn)
+        ViewModelConfig.ItemAdjust ia = ViewModelConfig.get().hand(hand == InteractionHand.MAIN_HAND).item(stack);
         float iw = xcvm$strength(hand);
-        if (iw > 0 && !ih.itemIsDefault()) {
+        XClientViewModel.dropPending();
+        if (iw > 0 && ia != null) {
             boolean blk = stack.getItem() instanceof BlockItem;
             float fx = (ownAngle || bow || totem) ? side * 0.07F : blk ? 0.0F : side * 0.22F;
             float fy = (ownAngle || bow || totem) ? 0.2F : -0.16F - (blk ? 0.0F : 0.02F);
             float fz = (ownAngle || bow || totem) ? 0.07F : blk ? 0.08F : 0.12F;
-            pose.translate(iw * ih.itemX * side, iw * ih.itemY, iw * ih.itemZ);
-            pose.translate(fx, fy, fz);
-            if (ih.itemPitch != 0) XClientViewModel.rot(pose, Axis.XP.rotationDegrees(iw * ih.itemPitch));
-            if (ih.itemYaw != 0) XClientViewModel.rot(pose, Axis.YP.rotationDegrees(iw * ih.itemYaw * side));
-            if (ih.itemRoll != 0) XClientViewModel.rot(pose, Axis.ZP.rotationDegrees(iw * ih.itemRoll * side));
-            if (ih.itemScale != 1.0F) {
-                float is = 1.0F + (ih.itemScale - 1.0F) * iw;
-                pose.scale(is, is, is);
+            if (XCVM$GREYLINE) {
+                PoseStack local = new PoseStack();
+                XClientViewModel.itemAdjust(local, ia, side, iw, fx, fy, fz);
+                XClientViewModel.deferItem(pose, local);
+            } else {
+                XClientViewModel.itemAdjust(pose, ia, side, iw, fx, fy, fz);
             }
-            pose.translate(-fx, -fy, -fz);
         }
         if (ownAngle || bow) {
             // the crossbow, trident or shield goes back to vanilla's angle round the fist; the bow, drawn corner to
@@ -253,6 +252,22 @@ public abstract class ItemInHandRendererMixin {
             if (stack.is(Items.CROSSBOW)) XClientViewModel.rot(pose, Axis.ZP.rotationDegrees(side * -45.0F));
             pose.translate(-side * 0.07F, -0.2F, -0.07F);
         }
+    }
+
+    /** Right as the held item is drawn (after GreyLine's arm): that item's own settings. */
+    @Inject(method = "renderItem", at = @At("HEAD"))
+    private void xcvm$itemOnly(net.minecraft.world.entity.LivingEntity entity, ItemStack stack,
+            net.minecraft.world.item.ItemDisplayContext context, PoseStack pose, SubmitNodeCollector collector, int light,
+            CallbackInfo ci) {
+        XClientViewModel.applyPending(pose);
+    }
+
+    /** An item-only setting that never reached its item must not land on something else. */
+    @Inject(method = "submitArmWithItem", at = @At("TAIL"))
+    private void xcvm$dropPending(AbstractClientPlayer player, float frameInterp, float xRot, InteractionHand hand,
+            float attack, ItemStack stack, float inverseArmHeight, PoseStack pose, SubmitNodeCollector collector,
+            int light, CallbackInfo ci) {
+        XClientViewModel.dropPending();
     }
 
     @Shadow

@@ -732,6 +732,8 @@ public final class ModMenuPrefs {
          "freelook",
          "no_fog",
          "no_hand_dip",
+         "no_hand_sway",
+         "self_nametag",
          "block_outline",
          "low_health_warning",
          "tnt_countdown",

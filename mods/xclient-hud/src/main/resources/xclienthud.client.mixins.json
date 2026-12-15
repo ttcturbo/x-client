@@ -7,6 +7,8 @@
   ],
   "client": [
     "ClientBrandRetrieverMixin",
+    "HotbarKeysMixin",
+    "KeyMappingAccessor",
     "ClientClockManagerMixin",
     "ClientPayloadListenerMixin",
     "ChatScreenMixin",
@@ -35,6 +37,8 @@
     "NoFogMixin",
     "BlockOutlineMixin",
     "NoHandDipMixin",
+    "NoHandSwayMixin",
+    "SelfNametagMixin",
     "DebugEntriesMixin",
     "ZoomMouseMixin",
     "LowFireMixin",

@@ -88,6 +88,8 @@ public final class ModMenuScreen extends Screen {
       new Feature("freelook", "Free Look", "Hold Left Alt to look around without turning (key in Controls)", Action.NONE, Category.VISUALS),
       new Feature("no_fog", "No Fog", "Removes distance and weather fog (water and lava keep theirs)", Action.NONE, Category.VISUALS),
       new Feature("no_hand_dip", "No Hand Dip", "Your hand stays still when you switch items", Action.NONE, Category.VISUALS),
+      new Feature("no_hand_sway", "No Hand Sway", "Your hands stay still when you look around", Action.NONE, Category.VISUALS),
+      new Feature("self_nametag", "Self Nametag", "See your own name above your head in F5", Action.NONE, Category.VISUALS),
       new Feature("no_water_overlay", "No Water Overlay", "No dark wobbly texture over your view underwater", Action.NONE, Category.VISUALS),
       new Feature("particle_limiter", "Particle Limiter", "Shows one particle in three for clearer fights and more FPS", Action.NONE, Category.PERFORMANCE),
       new Feature("stretched_res", "Stretched Res", "Stretch the world wider: any ratio on a slider, or 4:3, 5:4, 16:10, 3:2", Action.SETTINGS, Category.VISUALS),
@@ -148,7 +150,7 @@ public final class ModMenuScreen extends Screen {
       "zoom", "hit_color", "clear_water", "no_vignette", "chunk_borders", "hitboxes", "low_fire", "toggle_sneak",
       "freelook", "no_fog", "no_hand_dip", "block_outline", "biome", "tnt_countdown", "low_health_warning",
       "no_water_overlay", "particle_limiter", "cps", "pot_counter", "inventory", "hide_boss_bars", "hide_scoreboard", "hide_titles",
-      "flight_speed", "chat_timestamps", "snaplook", "auto_reconnect"
+      "flight_speed", "chat_timestamps", "snaplook", "auto_reconnect", "no_hand_sway", "self_nametag"
    );
    private static final Category[] CATEGORIES = Category.values();
    private static final View[] VIEWS = View.values();

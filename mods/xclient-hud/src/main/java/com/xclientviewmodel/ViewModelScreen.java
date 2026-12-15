@@ -306,18 +306,30 @@ public final class ViewModelScreen extends Screen {
                 () -> h.get().yaw = 0));
         rows.add(new Row("Rotation Z (Roll)", () -> slider(-180, 180, 1, "%.0f°", () -> h.get().roll, v -> h.get().roll = v),
                 () -> h.get().roll = 0));
-        rows.add(Row.header(title + " Item Only"));
-        rows.add(new Row("Item Scale", () -> slider(0.1F, 3, 0.01F, "%.2f", () -> h.get().itemScale, v -> h.get().itemScale = v),
-                () -> h.get().itemScale = 1));
-        rows.add(new Row("Item Position X", () -> slider(-1, 1, 0.01F, "%.2f", () -> h.get().itemX, v -> h.get().itemX = v), () -> h.get().itemX = 0));
-        rows.add(new Row("Item Position Y", () -> slider(-1, 1, 0.01F, "%.2f", () -> h.get().itemY, v -> h.get().itemY = v), () -> h.get().itemY = 0));
-        rows.add(new Row("Item Position Z", () -> slider(-1, 1, 0.01F, "%.2f", () -> h.get().itemZ, v -> h.get().itemZ = v), () -> h.get().itemZ = 0));
-        rows.add(new Row("Item Rotation X", () -> slider(-180, 180, 1, "%.0f°", () -> h.get().itemPitch, v -> h.get().itemPitch = v),
-                () -> h.get().itemPitch = 0));
-        rows.add(new Row("Item Rotation Y", () -> slider(-180, 180, 1, "%.0f°", () -> h.get().itemYaw, v -> h.get().itemYaw = v),
-                () -> h.get().itemYaw = 0));
-        rows.add(new Row("Item Rotation Z", () -> slider(-180, 180, 1, "%.0f°", () -> h.get().itemRoll, v -> h.get().itemRoll = v),
-                () -> h.get().itemRoll = 0));
+        // item-only settings belong to the item in this hand right now, and only ever move that item
+        net.minecraft.world.item.ItemStack held = minecraft != null && minecraft.player != null
+                ? (main ? minecraft.player.getMainHandItem() : minecraft.player.getOffhandItem())
+                : net.minecraft.world.item.ItemStack.EMPTY;
+        if (held.isEmpty()) {
+            rows.add(Row.header(title + " Item Only"));
+            rows.add(Row.custom("Hold an item in this hand to set it up", 0xFF8A8A94, List::of));
+            return;
+        }
+        String id = ViewModelConfig.itemId(held);
+        Supplier<ViewModelConfig.ItemAdjust> see = () -> h.get().peek(id);
+        Supplier<ViewModelConfig.ItemAdjust> set = () -> h.get().edit(id);
+        rows.add(Row.header(title + " Item Only: " + held.getHoverName().getString()));
+        rows.add(new Row("Item Scale", () -> slider(0.1F, 3, 0.01F, "%.2f", () -> see.get().scale, v -> set.get().scale = v),
+                () -> set.get().scale = 1));
+        rows.add(new Row("Item Position X", () -> slider(-1, 1, 0.01F, "%.2f", () -> see.get().x, v -> set.get().x = v), () -> set.get().x = 0));
+        rows.add(new Row("Item Position Y", () -> slider(-1, 1, 0.01F, "%.2f", () -> see.get().y, v -> set.get().y = v), () -> set.get().y = 0));
+        rows.add(new Row("Item Position Z", () -> slider(-1, 1, 0.01F, "%.2f", () -> see.get().z, v -> set.get().z = v), () -> set.get().z = 0));
+        rows.add(new Row("Item Rotation X", () -> slider(-180, 180, 1, "%.0f°", () -> see.get().pitch, v -> set.get().pitch = v),
+                () -> set.get().pitch = 0));
+        rows.add(new Row("Item Rotation Y", () -> slider(-180, 180, 1, "%.0f°", () -> see.get().yaw, v -> set.get().yaw = v),
+                () -> set.get().yaw = 0));
+        rows.add(new Row("Item Rotation Z", () -> slider(-180, 180, 1, "%.0f°", () -> see.get().roll, v -> set.get().roll = v),
+                () -> set.get().roll = 0));
     }
 
     private static Row toggle(String label, Supplier<Boolean> get, Consumer<Boolean> set) {
