@@ -1158,7 +1158,7 @@ fn card_el(c: Card, busy: bool, cx: &mut Context<Shell>) -> AnyElement {
         .border_color(match c.state {
             CardState::Wearing => accent(),
             CardState::Previewing => amber(0.55),
-            CardState::None => line(),
+            CardState::None => gpui::transparent_black().into(),
         })
         .bg(bg_elevated())
         .hover(|s| s.bg(bg_hover()))
@@ -1205,15 +1205,13 @@ fn card_el(c: Card, busy: bool, cx: &mut Context<Shell>) -> AnyElement {
                         .items_center()
                         .justify_center()
                         .rounded(px(R_XS))
-                        .border_1()
-                        .border_color(line())
-                        .bg(rgba(0xffffff0a))
+                        .bg(rgba(0xffffff12))
                         .text_color(text())
                         .text_size(rem(0.75))
                         .font_weight(FontWeight::BOLD)
                         .child(if busy { "Working\u{2026}" } else { "Wear" })
                         .when(busy, |d| d.opacity(0.5))
-                        .when(!busy, |d| d.cursor_pointer().hover(|s| s.bg(accent()).border_color(accent()).text_color(on_accent())).on_click(cx.listener(move |this, _, _, cx| w(this, cx))))
+                        .when(!busy, |d| d.cursor_pointer().hover(|s| s.bg(accent()).text_color(on_accent())).on_click(cx.listener(move |this, _, _, cx| w(this, cx))))
                         .into_any_element()
                 }),
         );
@@ -1275,10 +1273,8 @@ fn empty_note(title: &str, body: Option<&str>) -> AnyElement {
         .gap(px(4.))
         .py(px(28.))
         .px(px(16.))
-        .border_1()
-        .border_dashed()
-        .border_color(line_strong())
         .rounded(px(R_MD))
+        .bg(bg_elevated())
         .child(div().text_size(rem(0.9)).font_weight(FontWeight::BOLD).text_color(text()).child(title.to_string()))
         .children(body.map(|b| div().text_size(rem(0.8)).text_color(text_dim()).text_center().line_height(rem(1.15)).child(b.to_string())))
         .into_any_element()
@@ -1320,12 +1316,12 @@ fn toggle2(id: &'static str, labels: (&'static str, &'static str), second: bool,
             .rounded(px(R_XS))
             .text_size(rem(if big { 0.88 } else { 0.8 }))
             .font_weight(FontWeight::BOLD)
-            .when(active, |d| d.bg(accent()).text_color(on_accent()))
-            .when(!active, |d| d.text_color(text_dim()).cursor_pointer())
+            .when(active, |d| d.bg(bg_hover()).text_color(text()))
+            .when(!active, |d| d.text_color(text_mute()).cursor_pointer().hover(|s| s.text_color(text())))
             .child(label)
             .on_click(cx.listener(move |this, _, _, cx| on(this, i == 1, cx)))
     };
-    div().flex().p(px(3.)).rounded(px(R_SM)).border_1().border_color(line()).bg(bg_void()).child(btn(0, labels.0, !second, cx)).child(btn(1, labels.1, second, cx))
+    div().flex().p(px(3.)).rounded(px(R_SM + 1.)).bg(bg_void()).child(btn(0, labels.0, !second, cx)).child(btn(1, labels.1, second, cx))
 }
 
 fn chip(id: String, label: &'static str, active: bool) -> gpui::Stateful<gpui::Div> {
@@ -1336,12 +1332,12 @@ fn chip(id: String, label: &'static str, active: bool) -> gpui::Stateful<gpui::D
         .flex_none()
         .px(px(9.))
         .py(px(4.))
-        .rounded(px(R_SM))
+        .rounded(px(R_XS))
         .text_size(rem(0.73))
         .font_weight(FontWeight::SEMIBOLD)
         .whitespace_nowrap()
         .cursor_pointer()
-        .when(active, |d| d.bg(accent()).text_color(on_accent()))
+        .when(active, |d| d.bg(rgba(0xffffff24)).text_color(text()))
         .when(!active, |d| d.text_color(text_dim()).hover(|s| s.text_color(text()).bg(rgba(0xffffff0f))))
         .child(label)
 }
@@ -1350,7 +1346,7 @@ fn stage(shell: &mut Shell, previewing: bool, cx: &mut Context<Shell>) -> AnyEle
     let has_cape = shell.shown_cape().is_some();
     let elytra = shell.skins.elytra && has_cape;
     let size = shell.skins.stage.clone();
-    let mut bar = div().flex().items_center().gap(px(2.)).p(px(4.)).rounded(px(R_SM)).bg(rgba(0x08080ac7)).border_1().border_color(line()).flex_wrap().justify_center();
+    let mut bar = div().flex().items_center().gap(px(2.)).p(px(4.)).rounded(px(R_SM + 2.)).bg(rgba(0x1a1a1de6)).flex_wrap().justify_center();
     for (p, label) in Pose::ALL {
         bar = bar.child(chip(format!("pose-{}", p.key()), label, shell.skins.pose == p).on_click(cx.listener(move |this, _, _, cx| this.choose_pose(p, cx))));
     }
@@ -1373,9 +1369,7 @@ fn stage(shell: &mut Shell, previewing: bool, cx: &mut Context<Shell>) -> AnyEle
         .relative()
         .flex_1()
         .min_h(px(220.))
-        .rounded(px(4.))
-        .border_1()
-        .border_color(line_subtle())
+        .rounded(px(R_SM))
         .bg(bg_void())
         .overflow_hidden()
         .cursor_grab()
@@ -1399,9 +1393,6 @@ fn stage(shell: &mut Shell, previewing: bool, cx: &mut Context<Shell>) -> AnyEle
                 .px(px(8.))
                 .py(px(4.))
                 .rounded(px(R_XS))
-                .bg(rgba(0x08080ab8))
-                .border_1()
-                .border_color(line())
                 .text_color(text_mute())
                 .text_size(rem(0.68))
                 .child(if elytra { "Elytra view \u{b7} drag to spin" } else { "Drag to spin \u{b7} scroll to zoom" }),
@@ -1542,7 +1533,7 @@ fn preview_card(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                 .py(px(6.))
                 .rounded(px(R_SM))
                 .border_1()
-                .border_color(if on { amber(0.55) } else { line() })
+                .border_color(if on { amber(0.4) } else { gpui::transparent_black().into() })
                 .bg(if on { amber(0.1) } else { bg_elevated() })
                 .text_color(if on { gpui::rgb(0xfcd34d).into() } else { text_dim() })
                 .text_size(rem(0.78))
@@ -1557,7 +1548,7 @@ fn preview_card(shell: &mut Shell, cx: &mut Context<Shell>) -> AnyElement {
                 })),
         );
     }
-    let mut card = div().flex().flex_col().gap(px(10.)).p(px(12.)).rounded(px(R_XL)).border_1().border_color(line()).bg(bg_panel()).size_full().min_h_0().child(stage(shell, previewing_skin || previewing_cape, cx)).child(now);
+    let mut card = div().flex().flex_col().gap(px(12.)).p(px(14.)).rounded(px(R_MD)).bg(bg_panel()).size_full().min_h_0().child(stage(shell, previewing_skin || previewing_cape, cx)).child(now);
     if previewing_skin || previewing_cape {
         let mut row = div().flex().gap(px(8.));
         if previewing_skin {
@@ -1831,7 +1822,7 @@ fn panel(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         Tab::Saved => items.len() + if cape { shell.account_capes().len() } else { 0 },
         _ => 0,
     };
-    let mut tabs = div().flex().gap(px(3.)).p(px(3.)).rounded(px(R_SM)).border_1().border_color(line()).bg(bg_void());
+    let mut tabs = div().flex().gap(px(3.)).p(px(3.)).rounded(px(R_SM + 1.)).bg(bg_void());
     for (t, key, label) in Tab::ALL {
         let active = t == tab;
         let n = counts(t);
@@ -1845,19 +1836,18 @@ fn panel(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
                 .items_center()
                 .justify_center()
                 .gap(px(6.))
-                .pt(px(7.))
-                .pb(px(if active { 5. } else { 7. }))
+                .py(px(7.))
                 .px(px(6.))
                 .rounded(px(R_XS))
                 .text_size(rem(0.8))
                 .font_weight(FontWeight::SEMIBOLD)
                 .whitespace_nowrap()
                 .cursor_pointer()
-                .when(active, |d| d.bg(bg_elevated()).text_color(text()).border_b_2().border_color(accent()))
+                .when(active, |d| d.bg(bg_hover()).text_color(text()))
                 .when(!active, |d| d.text_color(text_dim()).hover(|s| s.text_color(text()).bg(rgba(0xffffff0b))))
                 .when(t == Tab::Favorites, |d| d.child(div().text_color(warning()).child(if active { "\u{2605}" } else { "\u{2606}" })))
                 .child(label)
-                .when(n > 0, |d| d.child(div().min_w(px(18.)).px(px(5.)).rounded(px(R_SM)).bg(rgba(0xffffff14)).text_color(text_dim()).text_size(rem(0.68)).line_height(px(16.)).flex().justify_center().child(n.to_string())))
+                .when(n > 0, |d| d.child(div().min_w(px(18.)).px(px(5.)).rounded(px(R_XS)).bg(rgba(0xffffff14)).text_color(text_dim()).text_size(rem(0.68)).line_height(px(16.)).flex().justify_center().child(n.to_string())))
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_tab(cape, t, cx))),
         );
     }
@@ -1875,7 +1865,7 @@ fn panel(shell: &Shell, cx: &mut Context<Shell>) -> AnyElement {
         .pl(px(2.))
         .child(canvas(move |b, _, _| body_w.set(f32::from(b.size.width)), |_, _, _, _| {}).absolute().top_0().left_0().right_0().h(px(1.)))
         .child(div().flex().flex_col().w_full().children(if loading_capes { vec![empty_note("Loading\u{2026}", None)] } else { list_body(shell, cx) }));
-    div().flex().flex_col().gap(px(12.)).p(px(14.)).rounded(px(R_XL)).border_1().border_color(line()).bg(bg_panel()).size_full().min_h_0().overflow_hidden().child(top).child(toolbar).child(tabs).child(body).into_any_element()
+    div().flex().flex_col().gap(px(12.)).p(px(14.)).rounded(px(R_MD)).bg(bg_panel()).size_full().min_h_0().overflow_hidden().child(top).child(toolbar).child(tabs).child(body).into_any_element()
 }
 
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {

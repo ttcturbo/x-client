@@ -25,6 +25,18 @@ const ICONS: &[(&str, &str, bool, &str, &str)] = &[
     ("win-close", "0 0 10 10", false, "1.2", r#"<path d="M2 2l6 6M8 2L2 8"/>"#),
     // SelectMenu.tsx chevron (stroke 2.5)
     ("chevron", "0 0 24 24", false, "2.5", r#"<path d="M6 9l6 6 6-6"/>"#),
+    ("check", "0 0 24 24", false, "2.5", r#"<path d="M5 12.5l4.5 4.5L19 7.5"/>"#),
+    ("trash", "0 0 24 24", false, "2", r#"<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>"#),
+    ("signout", "0 0 24 24", false, "2", r#"<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>"#),
+    ("plus", "0 0 24 24", false, "2", r#"<path d="M12 5v14M5 12h14"/>"#),
+    ("close", "0 0 24 24", false, "2", r#"<path d="M6 6l12 12M18 6L6 18"/>"#),
+    ("user", "0 0 24 24", false, "2", r#"<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.5 2 7.5 6"/>"#),
+    // The loaders in the top bar's menu.
+    ("loader-fabric", "0 0 24 24", false, "2", r#"<path d="M12 3l9 9-9 9-9-9 9-9z"/><path d="M7.5 7.5l9 9M16.5 7.5l-9 9"/>"#),
+    ("loader-forge", "0 0 24 24", false, "2", r#"<path d="M3 7h18v3c-3 0-5 1-6 4v2h2v3H7v-3h2v-2c-1-2-3-3-6-3V7z"/>"#),
+    ("loader-neoforge", "0 0 24 24", false, "2", r#"<path d="M3 10h18v2c-3 0-5 1-6 3v1h2v3H7v-3h2v-1c-1-2-3-3-6-3v-2z"/><path d="M12 2v4M7 3l1.5 3M17 3l-1.5 3"/>"#),
+    ("loader-quilt", "0 0 24 24", false, "2", r#"<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 4v16M4 12h16M4 8l4-4M12 8l4-4M4 20l8-8M12 20l8-8"/>"#),
+    ("loader-vanilla", "0 0 24 24", false, "2", r#"<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>"#),
     // TopBar.tsx search
     ("search", "0 0 24 24", false, "2", r#"<circle cx="11" cy="11" r="7"/><path d="M20 20l-3-3"/>"#),
 ];

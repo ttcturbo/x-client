@@ -23,7 +23,7 @@ pub enum Btn {
     Danger,
 }
 
-/// `.btn` + `.btn-primary` / `.btn-ghost` / `.btn-danger`: 7px 14px, 0.8rem semibold, 3px corners.
+/// A button: flat, 7px 14px, 0.8rem semibold.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Btn, disabled: bool) -> Stateful<Div> {
     let d = div()
         .id(id)
@@ -41,28 +41,79 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Bt
         .whitespace_nowrap()
         .child(label.into());
     let d = match kind {
-        // handmade.css: flat block with a pressed-in bottom edge (a translucent bottom border here)
         Btn::Primary => d
-            .pb(px(5.))
-            .border_b(px(2.))
-            .border_color(rgba(0x0000004d))
             .bg(accent())
             .text_color(on_accent())
             .when(!disabled, |d| d.hover(|s| s.bg(accent_bright()))),
-        Btn::Ghost => d
-            .border_1()
-            .border_color(line())
-            .bg(rgba(0xffffff08))
-            .text_color(text_dim())
-            .when(!disabled, |d| d.hover(|s| s.border_color(line_strong()).bg(bg_hover()).text_color(text()))),
-        Btn::Danger => d
-            .border_1()
-            .border_color(gpui::rgba(0xf43f5e6b))
-            .bg(gpui::rgba(0xf43f5e24))
-            .text_color(danger())
-            .when(!disabled, |d| d.hover(|s| s.border_color(danger()).bg(gpui::rgba(0xf43f5e3d)))),
+        Btn::Ghost => d.bg(rgba(0xffffff12)).text_color(text()).when(!disabled, |d| d.hover(|s| s.bg(rgba(0xffffff21)))),
+        Btn::Danger => d.bg(rgba(0xf43f5e1f)).text_color(rgba(0xfb7185ff)).when(!disabled, |d| d.hover(|s| s.bg(rgba(0xf43f5e3d)))),
     };
     if disabled { d.opacity(0.42) } else { d.cursor_pointer() }
+}
+
+/// An on / off switch: a pill with a round knob.
+pub fn switch(id: impl Into<ElementId>, on: bool, disabled: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .relative()
+        .flex_none()
+        .w(px(38.))
+        .h(px(22.))
+        .rounded_full()
+        .bg(if on { accent() } else { rgba(0xffffff1f) })
+        .child(div().absolute().top(px(3.)).left(px(if on { 19. } else { 3. })).size(px(16.)).rounded_full().bg(if on { on_accent() } else { text_dim() }))
+        .when(disabled, |d| d.opacity(0.4))
+        .when(!disabled, |d| d.cursor_pointer())
+}
+
+/// The track of a row of tabs; fill it with `tab`s.
+pub fn tab_bar() -> Div {
+    div().flex().flex_none().gap(px(2.)).p(px(3.)).rounded(px(R_SM + 2.)).bg(bg_panel())
+}
+
+/// One choice in a `tab_bar`.
+pub fn tab(id: impl Into<SharedString>, label: impl Into<SharedString>, active: bool) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let sel = id.to_string();
+    div()
+        .id(id)
+        .debug_selector(move || sel.clone())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .px(px(13.))
+        .py(px(6.))
+        .rounded(px(R_SM))
+        .text_size(rem(0.8))
+        .line_height(rem(1.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .when(active, |d| d.bg(bg_hover()).text_color(text()))
+        .when(!active, |d| d.text_color(text_mute()).hover(|s| s.text_color(text())))
+        .child(label.into())
+}
+
+/// A square button with only an icon. `danger` turns it red under the pointer.
+pub fn icon_button(id: impl Into<SharedString>, glyph: &'static str, tip: &'static str, danger_style: bool) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let (sel, group) = (id.to_string(), id.clone());
+    div()
+        .id(id.clone())
+        .group(id)
+        .debug_selector(move || sel.clone())
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(30.))
+        .rounded(px(R_SM))
+        .cursor_pointer()
+        .hover(move |s| s.bg(if danger_style { rgba(0xf43f5e26) } else { rgba(0xffffff14) }))
+        .child(crate::assets::icon(glyph).size(px(16.)).text_color(text_mute()).group_hover(group, move |s| s.text_color(if danger_style { rgba(0xfb7185ff) } else { text() })))
+        .tooltip(move |_, cx| cx.new(|_| Tip(tip.into())).into())
 }
 
 thread_local! {
@@ -139,7 +190,7 @@ pub const SETTLE: std::time::Duration = std::time::Duration::from_millis(260);
 pub fn calm(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     // smootherstep
-    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    (t * t * t * (t * (t * 6.0 - 15.0) + 10.0)).min(1.0)
 }
 
 /// A dropdown dropping open: quicker than a page, so menus still feel instant.

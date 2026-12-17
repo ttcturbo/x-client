@@ -1,18 +1,15 @@
-//! Port of electron/xTotem.cjs: the 16×16 X Client totem in the accent colour, with two
-//! sparks circling the outline, baked as a 16-frame vertical animation strip.
-//!
-//! Trig goes through `libm` (fdlibm, like V8's Math.sin/cos/atan2/pow) so every pixel
-//! rounds the same way as in the Electron app.
+//! Port of electron/xTotem.cjs: the slim 32×32 X Client totem in the accent colour, with a
+//! glint sweeping across it, baked as a 16-frame vertical animation strip.
 
 use crate::js;
 use crate::png;
-use std::f64::consts::PI;
 
-const SIZE: usize = 16;
+const SIZE: usize = 32;
 pub const X_TOTEM_FRAMES: usize = 16;
-const INSET: usize = 3;
-pub const X_TOTEM_VERSION: u32 = 2;
+pub const X_TOTEM_VERSION: u32 = 3;
 pub const MCMETA: &str = "{\n  \"animation\": {\n    \"frametime\": 2,\n    \"interpolate\": true\n  }\n}";
+/// Left arm, from the crossing outwards: (first column, one past the last). Mirrored for the rest.
+const ARM: [(usize, usize); 12] = [(14, 17), (13, 17), (12, 16), (11, 15), (11, 15), (10, 14), (9, 13), (8, 13), (7, 12), (6, 11), (6, 11), (5, 10)];
 
 type C = [f64; 3];
 
@@ -33,37 +30,35 @@ fn mix(a: C, b: C, t: f64) -> C {
 const WHITE: C = [255.0, 255.0, 255.0];
 const OUTLINE: C = [12.0, 11.0, 16.0];
 
-fn body_mask() -> [bool; SIZE * SIZE] {
-    let mut m = [false; SIZE * SIZE];
-    for y in INSET..SIZE - INSET {
-        for x in INSET..SIZE - INSET {
-            let d1 = x as i64 - y as i64;
-            let d2 = x as i64 + y as i64 - (SIZE as i64 - 1);
-            if d1 == 0 || d1 == 1 || d2 == 0 || d2 == -1 {
-                m[y * SIZE + x] = true;
-            }
-        }
-    }
-    m
+#[derive(Clone, Copy, PartialEq)]
+enum Face {
+    Empty,
+    Lit,
+    Flat,
+    Shaded,
 }
 
-fn outline_mask(body: &[bool; SIZE * SIZE]) -> [bool; SIZE * SIZE] {
-    let mut out = [false; SIZE * SIZE];
-    for y in 0..SIZE as i64 {
-        for x in 0..SIZE as i64 {
-            if body[y as usize * SIZE + x as usize] {
-                continue;
+/// Every arm is lit on its left edge and shaded on its right, like a chiselled bar.
+fn body_faces() -> [Face; SIZE * SIZE] {
+    let mut face = [Face::Empty; SIZE * SIZE];
+    for (r, &(from, to)) in ARM.iter().enumerate() {
+        for y in [SIZE / 2 - 1 - r, SIZE / 2 + r] {
+            for (a, b) in [(from, to), (SIZE - to, SIZE - from)] {
+                for x in a..b {
+                    // Where the arms meet they are one shape, so only its outer edges are lit or shaded.
+                    let i = y * SIZE + x;
+                    face[i] = if x == a && face[i] == Face::Empty {
+                        Face::Lit
+                    } else if x == b - 1 {
+                        Face::Shaded
+                    } else {
+                        Face::Flat
+                    };
+                }
             }
-            let near = (-1..=1).any(|dy| {
-                (-1..=1).any(|dx| {
-                    let (nx, ny) = (x + dx, y + dy);
-                    nx >= 0 && ny >= 0 && nx < SIZE as i64 && ny < SIZE as i64 && body[ny as usize * SIZE + nx as usize]
-                })
-            });
-            out[y as usize * SIZE + x as usize] = near;
         }
     }
-    out
+    face
 }
 
 pub struct XTotem {
@@ -75,53 +70,37 @@ pub struct XTotem {
 /// `generateXTotem(accentHex)`; `accent` is `String(hex || '')`.
 pub fn generate_x_totem(accent: &str) -> XTotem {
     let accent = hex_to_rgb(accent);
-    let light = mix(accent, WHITE, 0.22);
-    let shine = mix(accent, WHITE, 0.6);
-    let dark = accent.map(|v| js::round(v * 0.62));
-    let deep = accent.map(|v| js::round(v * 0.35));
-    let body = body_mask();
-    let outline = outline_mask(&body);
-    let is_body = |x: i64, y: i64| x >= 0 && y >= 0 && x < SIZE as i64 && y < SIZE as i64 && body[y as usize * SIZE + x as usize];
-    let center = (SIZE as f64 - 1.0) / 2.0;
+    let light = mix(accent, WHITE, 0.55);
+    let dark = accent.map(|v| js::round(v * 0.58));
+    let face = body_faces();
+    let at = |x: usize, y: usize| if x < SIZE && y < SIZE { face[y * SIZE + x] } else { Face::Empty };
+    let solid = |x: usize, y: usize| at(x, y) != Face::Empty;
 
     let mut rgba = vec![0u8; SIZE * SIZE * X_TOTEM_FRAMES * 4];
     for f in 0..X_TOTEM_FRAMES {
-        let phase = (f as f64 / X_TOTEM_FRAMES as f64) * PI * 2.0;
-        let pulse = 0.5 + 0.5 * libm::sin(phase * 2.0);
+        // Diagonal glint, top left to bottom right. It starts and ends off the X, so the loop is seamless.
+        let glint = -4.0 + f as f64 * 4.75;
         for y in 0..SIZE {
             for x in 0..SIZE {
-                let i = y * SIZE + x;
-                let (xi, yi) = (x as i64, y as i64);
-                let (xf, yf) = (x as f64, y as f64);
-                let c = if body[i] {
-                    let t = (xf + yf) / (2.0 * (SIZE as f64 - 1.0));
-                    let mut c = mix(light, dark, t);
-                    if !is_body(xi, yi - 1) || !is_body(xi - 1, yi) {
-                        c = mix(c, shine, 0.55);
+                let base = match at(x, y) {
+                    Face::Lit => light,
+                    Face::Flat => accent,
+                    Face::Shaded => dark,
+                    Face::Empty => {
+                        if solid(x.wrapping_sub(1), y) || solid(x + 1, y) || solid(x, y.wrapping_sub(1)) || solid(x, y + 1) {
+                            put(&mut rgba, f, x, y, OUTLINE);
+                        }
+                        continue;
                     }
-                    if !is_body(xi, yi + 1) || !is_body(xi + 1, yi) {
-                        c = mix(c, deep, 0.55);
-                    }
-                    let core = (xf - center).abs().max((yf - center).abs());
-                    if core <= 0.5 {
-                        c = mix(c, shine, 0.35 + 0.45 * pulse);
-                    }
-                    Some(c)
-                } else if outline[i] {
-                    let a = libm::atan2(yf - center, xf - center);
-                    let spark = libm::pow(libm::cos(a - phase).max(0.0), 5.0)
-                        + libm::pow(libm::cos(a - phase - PI).max(0.0), 5.0);
-                    Some(mix(OUTLINE, if spark > 0.6 { shine } else { accent }, (spark * 1.6).min(1.0)))
-                } else {
-                    None
                 };
-                if let Some(c) = c {
-                    let o = ((f * SIZE + y) * SIZE + x) * 4;
-                    rgba[o] = c[0] as u8;
-                    rgba[o + 1] = c[1] as u8;
-                    rgba[o + 2] = c[2] as u8;
-                    rgba[o + 3] = 255;
+                let half = SIZE as f64 / 2.0;
+                let yf = y as f64;
+                let mut c = if yf < half { mix(base, WHITE, (half - yf) * 0.012) } else { mix(base, OUTLINE, (yf - half) * 0.016) };
+                let near = 1.0 - (x as f64 + yf - glint).abs() / 6.0;
+                if near > 0.0 {
+                    c = mix(c, WHITE, near * 0.85);
                 }
+                put(&mut rgba, f, x, y, c);
             }
         }
     }
@@ -130,4 +109,9 @@ pub fn generate_x_totem(accent: &str) -> XTotem {
         mcmeta: MCMETA,
         frames: X_TOTEM_FRAMES,
     }
+}
+
+fn put(rgba: &mut [u8], frame: usize, x: usize, y: usize, c: C) {
+    let o = ((frame * SIZE + y) * SIZE + x) * 4;
+    rgba[o..o + 4].copy_from_slice(&[c[0] as u8, c[1] as u8, c[2] as u8, 255]);
 }

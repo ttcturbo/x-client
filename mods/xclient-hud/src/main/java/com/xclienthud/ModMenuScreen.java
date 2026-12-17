@@ -1,6 +1,7 @@
 package com.xclienthud;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.xclienthud.replay.Replay;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -92,8 +93,10 @@ public final class ModMenuScreen extends Screen {
       new Feature("self_nametag", "Self Nametag", "See your own name above your head in F5", Action.NONE, Category.VISUALS),
       new Feature("no_water_overlay", "No Water Overlay", "No dark wobbly texture over your view underwater", Action.NONE, Category.VISUALS),
       new Feature("particle_limiter", "Particle Limiter", "Shows one particle in three for clearer fights and more FPS", Action.NONE, Category.PERFORMANCE),
+      new Feature("particle_editor", "Particle Editor", "Pick how many of each particle you see: off, less, normal or more", Action.SETTINGS, Category.VISUALS),
       new Feature("stretched_res", "Stretched Res", "Stretch the world wider: any ratio on a slider, or 4:3, 5:4, 16:10, 3:2", Action.SETTINGS, Category.VISUALS),
       new Feature("block_outline", "Block Outline", "Pick the color of the box around the block you look at", Action.SETTINGS, Category.VISUALS),
+      new Feature("replay", "Replay", "Record your games and watch them back from any angle", Action.SETTINGS, Category.INTERFACE),
       new Feature("fps", "FPS Counter", "Frames per second overlay", Action.LAYOUT, Category.INTERFACE),
       new Feature("armor", "Armor Status", "Equipped armor and durability", Action.LAYOUT, Category.INTERFACE),
       new Feature("keystrokes", "Keystrokes", "WASD keys and CPS", Action.LAYOUT, Category.INTERFACE),
@@ -150,7 +153,7 @@ public final class ModMenuScreen extends Screen {
       "zoom", "hit_color", "clear_water", "no_vignette", "chunk_borders", "hitboxes", "low_fire", "toggle_sneak",
       "freelook", "no_fog", "no_hand_dip", "block_outline", "biome", "tnt_countdown", "low_health_warning",
       "no_water_overlay", "particle_limiter", "cps", "pot_counter", "inventory", "hide_boss_bars", "hide_scoreboard", "hide_titles",
-      "flight_speed", "chat_timestamps", "snaplook", "auto_reconnect", "no_hand_sway", "self_nametag"
+      "flight_speed", "chat_timestamps", "snaplook", "auto_reconnect", "no_hand_sway", "self_nametag", "particle_editor", "replay"
    );
    private static final Category[] CATEGORIES = Category.values();
    private static final View[] VIEWS = View.values();
@@ -343,18 +346,33 @@ public final class ModMenuScreen extends Screen {
       int w = this.menuW - 2;
       g.fill(x + 12, y + HEADER_H, x + w - 12, y + HEADER_H + 1, LINE);
       MenuIcons.drawLogo(g, x + 14, y + 10, 20);
-      this.title(g, "X Client", x + 40, y + 15, TEXT);
-
       // Tabs: a rounded segmented control in the middle of the header.
+      int labelsW = 0;
+      for (View v : VIEWS) {
+         labelsW += this.textW(v.label);
+      }
+      // On a small window the tab icons go first, then the name next to the logo.
+      int room = w - 34 - (replayOn() ? this.replayWidth() + 12 : 0);
+      boolean icons = 92 + labelsW + 40 * VIEWS.length <= room;
+      int tabPad = icons ? 40 : 18;
+      boolean name = 92 + labelsW + tabPad * VIEWS.length <= room;
+      if (name) {
+         this.title(g, "X Client", x + 40, y + 15, TEXT);
+      }
       int navW = 0;
       int[] widths = new int[VIEWS.length];
       for (int i = 0; i < VIEWS.length; i++) {
-         widths[i] = 12 + 6 + this.textW(VIEWS[i].label) + 22;
+         widths[i] = this.textW(VIEWS[i].label) + tabPad;
          navW += widths[i];
       }
 
       int segH = 26;
       int nx = this.menuX + (this.menuW - navW) / 2;
+      if (replayOn()) {
+         // Keep room for the replay buttons between the tabs and the close button.
+         nx = Math.max(this.menuX + (name ? 92 : 44), Math.min(nx, x + w - 34 - this.replayWidth() - 12 - navW));
+         this.drawReplayButtons(g, x + w - 34 - 6, y + (HEADER_H - 22) / 2);
+      }
       int ny = y + (HEADER_H - segH) / 2;
       HudChrome.smoothBox(g, nx - 3, ny - 3, navW + 6, segH + 6, 9.0F, 0.5F, 0x66000000, LINE);
       for (int i = 0; i < VIEWS.length; i++) {
@@ -367,13 +385,15 @@ public final class ModMenuScreen extends Screen {
             HudChrome.smoothBox(g, nx, ny, widths[i], segH, 7.0F, 0.0F, SOFT_HOVER, 0);
          }
 
-         if (on) {
+         if (!icons) {
+            // No room: label only.
+         } else if (on) {
             // Same color as the label so the icon stays visible on a light (e.g. white) accent.
             MenuIcons.draw(g, v.icon, nx + 11, ny + 7, 12, this.onAccent());
          } else {
             MenuIcons.draw(g, v.icon, nx + 11, ny + 7, 12);
          }
-         this.text(g, v.label, nx + 29, ny + 9, on ? this.onAccent() : (hover ? 0xFFD6D6DE : MUTE));
+         this.text(g, v.label, nx + (icons ? 29 : 9), ny + 9, on ? this.onAccent() : (hover ? 0xFFD6D6DE : MUTE));
          nx += widths[i];
       }
 
@@ -383,6 +403,79 @@ public final class ModMenuScreen extends Screen {
       boolean hover = this.click(cxp, cyp, cs, cs, this::onClose);
       HudChrome.smoothBox(g, cxp, cyp, cs, cs, 7.0F, 0.0F, hover ? 0xCCD4404A : 0x14FFFFFF, 0);
       MenuIcons.draw(g, "close", cxp + 4, cyp + 4, 14);
+   }
+
+   /** The replay buttons only show while the Replay module is on. */
+   private static boolean replayOn() {
+      return Replay.available() && ModMenuPrefs.on("replay");
+   }
+
+   private int replayWidth() {
+      int save = Replay.buffering() ? this.textW(this.saveLabel()) + 20 : 0;
+      return save + (Replay.recording() ? 22 * 3 + 8 + this.textW(Replay.recordingTime()) + 22 + 4 : (this.replaySmall() ? 26 : 34 + this.textW("Record")) + 22);
+   }
+
+   /** Not much room in the header: the Record button is only its dot. */
+   private boolean replaySmall() {
+      return this.menuW < 560;
+   }
+
+   private String saveLabel() {
+      return (this.replaySmall() ? "Save " : "Save last ") + Replay.bufferLength();
+   }
+
+   /** Record / pause / stop and the replay list, right of the tabs. Laid out from the right edge. */
+   private void drawReplayButtons(GuiGraphicsExtractor g, int right, int y) {
+      int x = right - 22;
+      if (this.iconButton(g, x, y, 22, "replay_list", TEXT, () -> this.minecraft.gui.setScreen(Replay.listScreen(this)))) {
+         this.hoverDesc = "Watch your replays";
+      }
+      if (Replay.buffering()) {
+         int w = this.textW(this.saveLabel()) + 16;
+         x -= w + 4;
+         boolean hover = this.click(x, y, w, 22, () -> this.setToast(Replay.saveBuffer()));
+         HudChrome.smoothBox(g, x, y, w, 22, 7.0F, 0.0F, HudChrome.accentFill(hover ? 1.0F : 0.85F), 0);
+         this.text(g, this.saveLabel(), x + 8, y + 7, this.onAccent());
+         if (hover) {
+            this.hoverDesc = "Replay buffer: saves what just happened as a replay";
+         }
+      }
+      if (Replay.recording()) {
+         x -= 26;
+         if (this.iconButton(g, x, y, 22, "replay_stop", TEXT, () -> this.setToast(Replay.stop()))) {
+            this.hoverDesc = "Stop and save the replay";
+         }
+         x -= 26;
+         boolean paused = Replay.recordingPaused();
+         if (this.iconButton(g, x, y, 22, paused ? "replay_play" : "replay_pause", TEXT, () -> this.setToast(Replay.togglePause()))) {
+            this.hoverDesc = paused ? "Keep recording" : "Pause recording";
+         }
+         String time = Replay.recordingTime();
+         int tw = this.textW(time);
+         x -= tw + 8;
+         this.text(g, time, x, y + 8, paused ? MUTE : TEXT);
+         MenuIcons.draw(g, "replay_record", x - 16, y + 5, 12, paused || System.currentTimeMillis() / 600L % 2L == 0L ? 0xFF7A3038 : 0xFFFF4A55);
+      } else if (!Replay.watching()) {
+         boolean small = this.replaySmall();
+         int w = small ? 22 : 28 + this.textW("Record");
+         x -= w + 4;
+         boolean hover = this.click(x, y, w, 22, () -> this.setToast(Replay.record()));
+         HudChrome.smoothBox(g, x, y, w, 22, 7.0F, 0.0F, hover ? 0x40FF4A55 : 0x14FFFFFF, 0);
+         MenuIcons.draw(g, "replay_record", x + (small ? 5 : 7), y + 5, 12, 0xFFFF4A55);
+         if (!small) {
+            this.text(g, "Record", x + 22, y + 7, TEXT);
+         }
+         if (hover) {
+            this.hoverDesc = "Record a replay you can watch from any angle";
+         }
+      }
+   }
+
+   private boolean iconButton(GuiGraphicsExtractor g, int x, int y, int size, String icon, int color, Runnable action) {
+      boolean hover = this.click(x, y, size, size, action);
+      HudChrome.smoothBox(g, x, y, size, size, 7.0F, 0.0F, hover ? NEUTRAL_HOVER : 0x14FFFFFF, 0);
+      MenuIcons.draw(g, icon, x + 5, y + 5, 12, color);
+      return hover;
    }
 
    private void drawFooter(GuiGraphicsExtractor g) {
@@ -408,7 +501,15 @@ public final class ModMenuScreen extends Screen {
       // search
       int bx = sx + 13;
       int by = sy + 13;
-      int bw = SIDE_W - 20;
+      int shown = 0;
+      for (Category c : CATEGORIES) {
+         if (c == Category.ALL || c == Category.FAVORITES || !this.itemsFor(c, "").isEmpty()) {
+            shown++;
+         }
+      }
+      // Too short for the full list: Edit HUD Layout shrinks to an icon beside the search box.
+      boolean tight = (sh - 18 - 26 - 6 - 58) / Math.max(1, shown) < 14;
+      int bw = SIDE_W - 20 - (tight ? 26 : 0);
       boolean searchHover = this.click(bx, by, bw, 22, () -> this.searchFocused = true);
       HudChrome.smoothBox(g, bx, by, bw, 22, 7.0F, 0.5F, bg(WELL), this.searchFocused ? HudChrome.accentFill(0.7F) : (searchHover ? 0x30FFFFFF : LINE));
       MenuIcons.draw(g, "search", bx + 6, by + 5, 12);
@@ -426,20 +527,16 @@ public final class ModMenuScreen extends Screen {
       }
 
       // categories
-      this.text(g, "Categories", sx + 15, sy + 46, DIM);
-      int cy = sy + 58;
-      // Rows shrink so every category fits above the Edit HUD Layout button.
-      int shown = 0;
-      for (Category c : CATEGORIES) {
-         if (c == Category.ALL || !this.itemsFor(c, "").isEmpty()) {
-            shown++;
-         }
+      if (!tight) {
+         this.text(g, "Categories", sx + 15, sy + 46, DIM);
       }
-      int step = Math.max(16, Math.min(26, (sy + sh - 18 - 26 - 6 - cy) / Math.max(1, shown)));
+      int cy = sy + (tight ? 42 : 58);
+      // Rows shrink so every category fits above the Edit HUD Layout button.
+      int step = Math.max(12, Math.min(26, (sy + sh - (tight ? 6 : 18 + 26 + 6) - cy) / Math.max(1, shown)));
       int rowH = step - 2;
       int rowTextY = (rowH - 8) / 2;
       for (Category c : CATEGORIES) {
-         if (c != Category.ALL && this.itemsFor(c, "").isEmpty()) {
+         if (c != Category.ALL && c != Category.FAVORITES && this.itemsFor(c, "").isEmpty()) {
             continue;
          }
          boolean on = c == this.category;
@@ -461,12 +558,18 @@ public final class ModMenuScreen extends Screen {
       int ex = sx + 13;
       int ey = sy + sh - 18 - 26;
       int ew = SIDE_W - 20;
-      boolean editHover = this.click(ex, ey, ew, 26, this::openHudEditor);
-      HudChrome.smoothBox(g, ex, ey, ew, 26, 8.0F, 0.0F, HudChrome.accentFill(editHover ? 1.0F : 0.85F), 0);
       String label = "Edit HUD Layout";
-      int lw = 12 + 6 + this.textW(label);
-      MenuIcons.draw(g, "edit", ex + (ew - lw) / 2, ey + 7, 12);
-      this.text(g, label, ex + (ew - lw) / 2 + 18, ey + 9, this.onAccent());
+      if (tight) {
+         if (this.iconButton(g, bx + bw + 4, by, 22, "edit", TEXT, this::openHudEditor)) {
+            this.hoverDesc = label;
+         }
+      } else {
+         boolean editHover = this.click(ex, ey, ew, 26, this::openHudEditor);
+         HudChrome.smoothBox(g, ex, ey, ew, 26, 8.0F, 0.0F, HudChrome.accentFill(editHover ? 1.0F : 0.85F), 0);
+         int lw = 12 + 6 + this.textW(label);
+         MenuIcons.draw(g, "edit", ex + (ew - lw) / 2, ey + 7, 12);
+         this.text(g, label, ex + (ew - lw) / 2 + 18, ey + 9, this.onAccent());
+      }
 
       // content
       int x = this.menuX + SIDE_W + 2 + PAD;
@@ -495,7 +598,8 @@ public final class ModMenuScreen extends Screen {
       int gy = y + 18;
       int gh = bottom - gy;
       if (items.isEmpty()) {
-         this.centered(g, "No modules match \"" + this.fit(this.query, 160) + "\"", x + w / 2, gy + gh / 2 - 4, MUTE);
+         String none = this.query.isEmpty() ? "Click the star on any module to add it here" : "No modules match \"" + this.fit(this.query, 160) + "\"";
+         this.centered(g, none, x + w / 2, gy + gh / 2 - 4, MUTE);
          return;
       }
 
@@ -534,8 +638,20 @@ public final class ModMenuScreen extends Screen {
       int cardFill = on ? HudChrome.accentFill(hover ? 0.16F : 0.11F) : (hover ? bg(TILE_HOVER) : bg(TILE));
       int edge = on ? HudChrome.accentFill(hover ? 0.75F : 0.45F) : (hover ? 0x33FFFFFF : LINE);
       HudChrome.smoothBox(g, x, y, w, h, 9.0F, 0.75F, cardFill, edge);
-      MenuIcons.draw(g, f.id, x + (w - 30) / 2, y + 12, 30);
+      MenuIcons.draw(g, "replay".equals(f.id) ? "replay_record" : f.id, x + (w - 30) / 2, y + 12, 30);
       this.centered(g, this.fit(f.title, w - 12), x + w / 2, y + 50, on ? TEXT : 0xFFC4C4CE);
+
+      // Star: gold when it's a favorite, faint until you point at the tile.
+      boolean favorite = ModMenuPrefs.isFavorite(f.id);
+      int starX = x + w - 20;
+      boolean starHover = this.click(starX, y + 4, 16, 16, () -> {
+         ModMenuPrefs.toggleFavorite(f.id);
+         this.setToast(f.title + (favorite ? " removed from favorites." : " added to favorites."));
+      });
+      MenuIcons.draw(g, favorite ? "star_on" : "star", starX + 2, y + 6, 12, favorite ? 0xFFFFC83D : starHover ? 0xFFFFE08A : hover ? 0xFF8A8A96 : 0xFF45454F);
+      if (starHover) {
+         this.hoverDesc = favorite ? "Remove " + f.title + " from favorites" : "Add " + f.title + " to favorites";
+      }
 
       int by = y + h - 25;
       if (f.action != Action.NONE) {
@@ -582,10 +698,18 @@ public final class ModMenuScreen extends Screen {
       }
 
       for (Feature f : FEATURES) {
-         if ((c == Category.ALL || f.category == c)
+         if ("replay".equals(f.id) && !Replay.available()) {
+            continue;
+         }
+         if ((c == Category.ALL || f.category == c || c == Category.FAVORITES && ModMenuPrefs.isFavorite(f.id))
             && (needle.isEmpty() || f.title.toLowerCase(Locale.ROOT).contains(needle) || f.desc.toLowerCase(Locale.ROOT).contains(needle))) {
             items.add(f);
          }
+      }
+
+      if (c == Category.ALL) {
+         // Favorites come first; everything else keeps its order.
+         items.sort(java.util.Comparator.comparing(o -> !ModMenuPrefs.isFavorite(((Feature)o).id)));
       }
 
       return items;
@@ -1119,7 +1243,9 @@ public final class ModMenuScreen extends Screen {
          ChatKeySounds.preview();
       }
 
-      this.setToast((next ? "Enabled " : "Disabled ") + f.title + ".");
+      boolean saving = !next && "replay".equals(f.id) && Replay.recording();
+      this.setToast(saving ? "Disabled Replay. " + Replay.stop() : next && "replay".equals(f.id) ? "Enabled Replay. The Record button is at the top of this menu."
+         : (next ? "Enabled " : "Disabled ") + f.title + ".");
    }
 
    private void openHudEditor() {
@@ -1154,6 +1280,8 @@ public final class ModMenuScreen extends Screen {
                   ModuleController::setHitColor));
                case "hitboxes" -> mc.gui.setScreen(new HitboxSettingsScreen(this));
                case "stretched_res" -> mc.gui.setScreen(new StretchSettingsScreen(this));
+               case "replay" -> mc.gui.setScreen(Replay.settingsScreen(this));
+               case "particle_editor" -> mc.gui.setScreen(new com.xclienthud.particles.ParticleEditorScreen(this));
                case "block_outline" -> mc.gui.setScreen(new ColorPickScreen(this, "Block Outline", ModMenuPrefs.resolveColor(ModuleController.blockOutline()),
                   ModuleController::setBlockOutline));
                case "motionBlur" -> mc.gui.setScreen(EffectSettingsScreen.motionBlur(this));
@@ -1342,6 +1470,7 @@ public final class ModMenuScreen extends Screen {
 
    private enum Category {
       ALL("All", "All Modules", "tab_all"),
+      FAVORITES("Favorites", "Favorites", "star"),
       VISUALS("Visuals", "Visuals", "tab_visuals"),
       INTERFACE("Interface", "Interface", "tab_hud"),
       ENHANCED("Enhanced Visuals", "Enhanced Visuals", "glass_mode"),

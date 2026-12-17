@@ -5,9 +5,8 @@
 //! loader. Resource packs also get the update bar, as in the React app.
 
 use crate::library::Item;
-use crate::mods::{btn, drop_zone, empty, item_as_catalog, lib_row, update_bar};
+use crate::mods::{count_line, empty, item_as_catalog, joined, lib_list, lib_row, library_head, row_controls};
 use crate::shell::Shell;
-use crate::theme::*;
 use gpui::{Context, IntoElement, div, prelude::*};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,30 +40,16 @@ fn date(ms: f64) -> String {
 pub fn render(shell: &mut Shell, kind: Kind, cx: &mut Context<Shell>) -> impl IntoElement {
     let profile = shell.data.profile().clone();
     let all = shell.mods.items(&profile.id);
-    let mut page = div().flex().flex_col();
-    page = match kind {
-        Kind::ModPack => page.child(drop_zone(
-            "import-packs",
-            "modpack",
-            "Add your own mod packs",
-            format!("Import Modrinth (.mrpack), CurseForge, Prism/MultiMC, or bundled .zip packs for \u{201c}{}\u{201d}. Enable/disable is per profile.", profile.name).into(),
-            cx,
-        )),
-        Kind::ResourcePack => {
-            shell.ensure_update_check(&all, cx);
-            page.child(update_bar(shell, cx)).child(drop_zone(
-                "import-resources",
-                "resourcepack",
-                "Custom resource packs",
-                format!("Resource packs for profile \u{201c}{}\u{201d}. They get copied into the game's resourcepacks folder when enabled.", profile.name).into(),
-                cx,
-            ))
-        }
-    };
-
+    if kind == Kind::ResourcePack {
+        shell.ensure_update_check(&all, cx);
+    }
     let of_kind: Vec<Item> = all.into_iter().filter(|i| i.kind == kind.key()).collect();
     // Only Resource Packs has the search box (the React page passes no query for mod packs).
     let query = if kind == Kind::ResourcePack { shell.search.read(cx).text().to_string() } else { String::new() };
+    let page = div().flex().flex_col().child(match kind {
+        Kind::ModPack => library_head(shell, "import-packs", "modpack", count_line(&of_kind, "mod pack"), "Works with .mrpack, CurseForge, Prism and MultiMC packs.".into(), false, cx).into_any_element(),
+        Kind::ResourcePack => library_head(shell, "import-resources", "resourcepack", count_line(&of_kind, "resource pack"), "Drop .zip packs anywhere on this window to add them.".into(), true, cx).into_any_element(),
+    });
     let items: Vec<Item> = of_kind.iter().filter(|i| crate::library::matches(i, &query, false)).cloned().collect();
     if !of_kind.is_empty() && items.is_empty() {
         return page.child(empty(format!("Nothing matches \u{201c}{}\u{201d}.", query.trim())));
@@ -73,27 +58,16 @@ pub fn render(shell: &mut Shell, kind: Kind, cx: &mut Context<Shell>) -> impl In
         return page.child(empty(format!("Nothing on this profile yet. Drop your own {} here. They only show on the profile you add them to.", kind.plural())));
     }
 
-    let mut list = div().flex().flex_col().gap(px(8.));
+    let mut list = lib_list();
     for (n, item) in items.into_iter().enumerate() {
         let file = if item.file_name.is_empty() { item.source.clone() } else { item.file_name.clone() };
         let file = if item.file_path.is_empty() { format!("{file} · missing path, re-add it with Add files") } else { file };
-        let info = format!("{} · {file} · {} · {}", if item.enabled { "Enabled" } else { "Disabled" }, item.version, date(item.added_at));
-        let toggle_item = item.clone();
-        let remove_id = item.id.clone();
+        let info = joined(&[&file, &item.version, &format!("added {}", date(item.added_at))]);
         let detail = item_as_catalog(&item);
         list = list.child(
             lib_row(format!("pack-row-{n}"), item.enabled, None, &item.title, info)
                 .on_click(cx.listener(move |this, _, _, cx| this.open_detail(detail.clone(), cx)))
-                .child(
-                    btn(format!("toggle-{n}").into(), if item.enabled { "Disable" } else { "Enable" }, !item.enabled, false).on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_mod(&toggle_item, cx)
-                    })),
-                )
-                .child(btn(format!("remove-{n}").into(), "Remove", false, true).on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.remove_mod(&remove_id, cx)
-                }))),
+                .child(row_controls(n, &item, cx)),
         );
     }
     page.child(list)

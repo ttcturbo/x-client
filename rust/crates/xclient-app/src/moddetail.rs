@@ -125,7 +125,7 @@ pub fn modal(shell: &mut Shell, cx: &mut Context<Shell>) -> Option<impl IntoElem
                     .max_h(px(620.))
                     .overflow_hidden()
                     .p(px(20.))
-                    .rounded(px(10.))
+                    .rounded(px(R_XL))
                     .bg(bg_panel())
                     .border_1()
                     .border_color(line())

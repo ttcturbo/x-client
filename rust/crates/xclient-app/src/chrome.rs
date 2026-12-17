@@ -134,10 +134,8 @@ fn chip(label: String) -> impl IntoElement {
         .items_center()
         .h(gpui::px(22.))
         .px(gpui::px(9.))
-        .rounded(gpui::px(R_SM))
-        .bg(bg_elevated())
-        .border_1()
-        .border_color(line())
+        .rounded(gpui::px(R_XS))
+        .bg(rgba(0xffffff0d))
         .text_color(text_dim())
         .font_family(BODY)
         .text_size(gpui::px(0.71 * 16.))
@@ -182,9 +180,9 @@ impl Shell {
         let recording = self.rec.recording();
         let rec_label = if recording {
             let secs = self.rec.started.map_or(0, |t| t.elapsed().as_secs());
-            format!("STOP {}:{:02}", secs / 60, secs % 60)
+            format!("Stop {}:{:02}", secs / 60, secs % 60)
         } else {
-            "RECORD".into()
+            "Record".into()
         };
         let rec = div()
             .id("titlebar-rec")
@@ -193,15 +191,15 @@ impl Shell {
             .gap(p(6.))
             .h(p(22.))
             .px(p(10.))
-            .rounded(p(R_SM))
-            .border_1()
-            .font_family(DISPLAY)
-            .text_size(p(0.66 * 16.))
-            .line_height(p(11.))
-            .text_color(text())
+            .rounded(p(R_XS))
+            .font_family(BODY)
+            .text_size(p(0.71 * 16.))
+            .line_height(p(12.))
+            .font_weight(FontWeight::SEMIBOLD)
             .cursor_pointer()
-            .when(!recording, |d| d.border_color(line_accent()).bg(accent_soft()).hover(|s| s.border_color(accent()).bg(accent_a(0.24))))
-            .when(recording, |d| d.border_color(rgba(0xf43f5e8c)).bg(rgba(0x7f1d1d73)).child(div().size(p(6.)).rounded_full().bg(rgb(0xef4444))))
+            .when(!recording, |d| d.bg(rgba(0xffffff0d)).text_color(text_dim()).hover(|s| s.bg(rgba(0xffffff1c)).text_color(text())))
+            .when(recording, |d| d.bg(rgba(0xf43f5e2e)).text_color(text()))
+            .child(div().size(p(7.)).rounded_full().bg(rgb(0xef4444)))
             .child(rec_label)
             .on_click(cx.listener(|this, _, _, cx| this.toggle_recording(cx)));
         div()
@@ -236,41 +234,16 @@ impl Shell {
             .flex()
             .gap(px(2.))
             .rounded(px(R_SM))
-            .border_1()
-            .border_color(gpui::transparent_black())
             .when(!active && overflow.is_some(), |d| d.hover(|s| s.bg(rgba(0xffffff0b))));
         if active {
-            // The highlight settles onto the new tab: it fades in, and the accent bar grows from
-            // the middle of the row.
-            let calm = || gpui::Animation::new(crate::ui::SETTLE).with_easing(crate::ui::calm);
-            row = row
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(-1.))
-                        .left(px(-1.))
-                        .right(px(-1.))
-                        .bottom(px(-1.))
-                        .rounded(px(R_SM))
-                        .border_1()
-                        .border_color(accent_a(0.26))
-                        .bg(accent_soft())
-                        .with_animation(("nav-glow", self.nav_seq), calm(), |d, t| d.opacity(t)),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(-1.))
-                        .top(px(6.))
-                        .bottom(px(6.))
-                        .w(px(3.))
-                        .rounded_r(px(3.))
-                        .bg(accent())
-                        .with_animation(("nav-bar", self.nav_seq), calm(), |d, t| {
-                            let inset = 6.0 + (1.0 - t) * 9.0;
-                            d.top(px(inset)).bottom(px(inset)).opacity(t)
-                        }),
-                );
+            // The highlight fades in on the new tab.
+            row = row.child(
+                div().absolute().inset_0().rounded(px(R_SM)).bg(rgba(0xffffff14)).with_animation(
+                    ("nav-glow", self.nav_seq),
+                    gpui::Animation::new(crate::ui::SETTLE).with_easing(crate::ui::calm),
+                    |d, t| d.opacity(t),
+                ),
+            );
         }
         let btn = div()
             .id(SharedString::from(format!("nav-{page:?}")))
@@ -280,8 +253,8 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(10.))
-            .py(px(7.))
-            .px(px(9.))
+            .py(px(8.))
+            .px(px(10.))
             .when(overflow.is_some(), |d| d.pr(px(3.)))
             .rounded(px(R_SM))
             .text_size(rem(0.875))
@@ -294,7 +267,7 @@ impl Shell {
                 icon(glyph)
                     .size(px(17.))
                     .when(active, |s| s.text_color(accent_bright()))
-                    .when(!active, |s| s.text_color(alpha(text_dim(), 0.8)).group_hover(g2.clone(), |s| s.text_color(text()))),
+                    .when(!active, |s| s.text_color(text_mute()).group_hover(g2.clone(), |s| s.text_color(text()))),
             )
             .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(page.label()))
             .on_click(cx.listener(move |this, _, _, cx| this.navigate(page, cx)));
@@ -337,12 +310,12 @@ impl Shell {
                 .id(id)
                 .px(px(10.))
                 .py(px(8.))
-                .rounded(px(R_XS))
+                .rounded(px(R_SM))
                 .text_size(rem(0.84))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(text_dim())
                 .cursor_pointer()
-                .hover(|s| s.bg(accent_soft()).text_color(text()))
+                .hover(|s| s.bg(rgba(0xffffff1c)).text_color(text()))
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.open_menu = None;
@@ -354,11 +327,11 @@ impl Shell {
             .top(px(30.))
             .right(px(0.))
             .w(px(168.))
-            .p(px(5.))
+            .p(px(6.))
             .rounded(px(R_MD))
             .border_1()
             .border_color(line_strong())
-            .bg(rgba(0x121217f0))
+            .bg(rgb(0x1a1a1d))
             .shadow_lg()
             .occlude()
             .child(item("nav-export", "Export", "export", cx))
@@ -417,20 +390,18 @@ impl Shell {
             )
             .child(scroll)
             .child(account)
-            .child(
+            .children(self.data.account.is_none().then(|| {
                 div()
                     .flex_none()
                     .mt(px(4.))
                     .pt(px(8.))
                     .px(px(10.))
                     .pb(px(2.))
-                    .border_t_1()
-                    .border_color(line_subtle())
                     .text_size(rem(0.67))
                     .line_height(rem(0.67 * 1.35))
                     .text_color(text_mute())
-                    .child("Sign in with Microsoft to play online. Switch accounts anytime from here."),
-            )
+                    .child("Sign in with Microsoft to play online. Switch accounts anytime from here.")
+            }))
     }
 
     fn avatar(&mut self, uuid: &str, name: &str, size: f32, radius: f32, cx: &mut Context<Self>) -> AnyElement {
@@ -465,89 +436,129 @@ impl Shell {
                     .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))),
             );
         };
-        let face = self.avatar(&a.uuid, &a.name, 36., R_SM, cx);
-        let card = div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .p(px(10.))
-            .rounded(px(R_MD))
-            .border_1()
-            .border_color(line())
-            .bg(bg_panel())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(face)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .child(div().text_size(rem(0.84)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(a.name.clone()))
-                            .child(div().text_size(rem(0.68)).text_color(text_mute()).child("Active \u{b7} Microsoft")),
-                    ),
-            )
-            .child(button("sign-out", "Sign out", Btn::Ghost, false).w_full().py(px(5.)).px(px(10.)).text_size(rem(0.74)).on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))));
-        let mut stack = div().flex().flex_col().gap(px(8.)).child(card);
+        let face = self.avatar(&a.uuid, &a.name, 32., R_SM, cx);
+        let mut card = div().flex().flex_col().gap(px(2.)).p(px(6.)).rounded(px(R_MD)).bg(bg_panel()).child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .p(px(4.))
+                .child(face)
+                .child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(div().text_size(rem(0.68)).line_height(rem(0.92)).text_color(text_mute()).child("Playing as"))
+                        .child(div().w_full().text_size(rem(0.84)).line_height(rem(1.1)).font_weight(FontWeight::SEMIBOLD).truncate().child(a.name.clone())),
+                )
+                .child(crate::ui::icon_button("sign-out", "signout", "Sign out", false).on_click(cx.listener(|this, _, _, cx| this.sign_out(cx)))),
+        );
         let norm = |u: &str| u.replace('-', "").to_lowercase();
         let others: Vec<_> = self.data.accounts.iter().filter(|o| norm(&o.uuid) != norm(&a.uuid)).cloned().collect();
         if !others.is_empty() {
-            let mut list = div().id("account-switch").flex().flex_col().gap(px(3.)).p(px(4.)).rounded(px(R_SM)).border_1().border_color(line_subtle()).bg(bg_panel()).max_h(px(140.)).overflow_y_scroll();
+            let mut list = div().id("account-switch").flex().flex_col().gap(px(2.)).max_h(px(124.)).overflow_y_scroll();
             for (i, o) in others.iter().enumerate() {
-                let face = self.avatar(&o.uuid, &o.name, 26., R_XS, cx);
+                let face = self.avatar(&o.uuid, &o.name, 22., R_XS, cx);
                 let (u1, u2) = (o.uuid.clone(), o.uuid.clone());
+                let group: SharedString = format!("acct-{i}").into();
                 list = list.child(
                     div()
-                        .id(SharedString::from(format!("acct-{i}")))
+                        .id(group.clone())
+                        .group(group.clone())
                         .flex()
                         .items_center()
-                        .gap(px(8.))
-                        .py(px(4.))
-                        .px(px(6.))
-                        .rounded(px(R_XS))
-                        .hover(|s| s.bg(accent_soft()))
+                        .gap(px(9.))
+                        .h(px(34.))
+                        .pl(px(9.))
+                        .pr(px(4.))
+                        .rounded(px(R_SM))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgba(0xffffff0f)))
                         .child(face)
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("acct-name-{i}")))
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(rem(0.79))
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .cursor_pointer()
-                                .hover(|s| s.text_color(accent_bright()))
-                                .child(o.name.clone())
-                                .on_click(cx.listener(move |this, _, _, cx| this.account_action(false, u1.clone(), cx))),
-                        )
-                        .child(
-                            button(SharedString::from(format!("acct-x-{i}")), "\u{d7}", Btn::Ghost, false)
-                                .px(px(7.))
-                                .py(px(2.))
-                                .text_size(rem(0.95))
-                                .opacity(0.7)
-                                .on_click(cx.listener(move |this, _, _, cx| this.account_action(true, u2.clone(), cx))),
-                        ),
+                        .child(div().flex_1().min_w_0().text_size(rem(0.8)).text_color(text_dim()).truncate().child(o.name.clone()))
+                        .child(div().flex_none().opacity(0.).group_hover(group, |s| s.opacity(1.)).child(
+                            crate::ui::icon_button(format!("acct-x-{i}"), "close", "Remove this account", true).size(px(26.)).on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.account_action(true, u2.clone(), cx)
+                            })),
+                        ))
+                        .on_click(cx.listener(move |this, _, _, cx| this.account_action(false, u1.clone(), cx))),
                 );
             }
-            stack = stack.child(list);
+            card = card.child(list);
         }
-        stack = stack.child(
-            button("account-add", if self.signing_in { "Opening Microsoft\u{2026}" } else { "Add account" }, Btn::Ghost, self.signing_in)
-                .w_full()
-                .py(px(6.))
-                .px(px(10.))
-                .text_size(rem(0.74))
+        card = card.child(
+            div()
+                .id("account-add")
+                .flex()
+                .items_center()
+                .gap(px(9.))
+                .h(px(32.))
+                .px(px(9.))
+                .rounded(px(R_SM))
+                .text_size(rem(0.8))
+                .text_color(text_mute())
+                .cursor_pointer()
+                .hover(|s| s.bg(rgba(0xffffff0f)).text_color(text()))
+                .child(div().w(px(22.)).flex().justify_center().child(icon("plus").size(px(14.)).text_color(text_mute())))
+                .child(if self.signing_in { "Opening Microsoft\u{2026}" } else { "Add account" })
                 .on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))),
         );
-        panel = panel.child(stack);
+        panel = panel.child(card);
         panel
     }
 
+    /// One part of the top bar's Profile / Minecraft / Loader control: a glyph, a small label and the value.
+    fn segment(&self, id: &'static str, lead: AnyElement, label: SharedString, value: String, menu: Menu, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = self.open_menu == Some(menu);
+        div()
+            .id(id)
+            .group(id)
+            .debug_selector(move || id.to_string())
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(9.))
+            .h(px(40.))
+            .pl(px(7.))
+            .pr(px(10.))
+            .rounded(px(R_SM))
+            .cursor_pointer()
+            .when(open, |d| d.bg(rgba(0xffffff14)))
+            .hover(|s| s.bg(rgba(0xffffff14)))
+            .child(div().size(px(28.)).flex_none().rounded(px(7.)).bg(accent_a(0.13)).flex().items_center().justify_center().child(lead))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_size(rem(0.65)).line_height(rem(0.85)).text_color(text_mute()).child(label))
+                    .child(div().max_w(px(120.)).text_size(rem(0.82)).line_height(rem(1.1)).font_weight(FontWeight::SEMIBOLD).text_color(text()).truncate().child(value)),
+            )
+            .child(icon("chevron").size(px(12.)).ml(px(2.)).text_color(if open { text() } else { text_mute() }).group_hover(id, |s| s.text_color(text())))
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_menu(menu, cx)))
+            .when(open, |d| d.child(deferred(self.dropdown(menu, 48., cx)).with_priority(2)))
+    }
+
+    fn toggle_menu(&mut self, menu: Menu, cx: &mut Context<Self>) {
+        self.open_menu = if self.open_menu == Some(menu) { None } else { Some(menu) };
+        if self.open_menu == Some(Menu::Mc) {
+            // Start on the tab the profile's version is in.
+            let mc = &self.data.profile().mc_version;
+            self.mc_tab = match crate::versions::list().0.iter().find(|v| v.id == *mc).map(|v| v.kind.clone()).as_deref() {
+                Some("snapshot") => 1,
+                Some("old_beta" | "old_alpha") => 2,
+                _ => 0,
+            };
+            self.mc_search.update(cx, |i, cx| i.set_text("", cx));
+            self.refresh_versions(cx);
+        }
+        cx.notify();
+    }
+
+    /// A select box: what is picked, and a menu under it (Settings).
     pub(crate) fn picker(&self, id: &'static str, label: &'static str, value: String, menu: Menu, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.open_menu == Some(menu);
         div()
@@ -558,51 +569,63 @@ impl Shell {
             .flex_none()
             .items_center()
             .gap(px(6.))
-            .h(px(34.))
-            .px(px(10.))
-            .bg(bg_panel())
-            .border_1()
-            .border_color(line())
+            .h(px(32.))
+            .px(px(12.))
             .rounded(px(R_SM))
+            .bg(rgba(0xffffff12))
             .cursor_pointer()
-            .hover(|s| s.bg(bg_elevated()).border_color(line_strong()))
-            .child(crate::ui::small_label(label))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .px(px(3.))
-                    .text_size(rem(0.84))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(text())
-                    .child(value)
-                    .child(icon("chevron").size(px(12.)).text_color(accent_bright())),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.open_menu = if this.open_menu == Some(menu) { None } else { Some(menu) };
-                if this.open_menu == Some(Menu::Mc) {
-                    this.mc_search.update(cx, |i, cx| i.set_text("", cx));
-                    this.refresh_versions(cx);
-                }
-                cx.notify();
-            }))
-            .when(open, |d| d.child(deferred(self.dropdown(menu, cx)).with_priority(2)))
+            .hover(|s| s.bg(rgba(0xffffff21)))
+            .children((!label.is_empty()).then(|| div().text_size(rem(0.78)).text_color(text_mute()).child(label)))
+            .child(div().text_size(rem(0.82)).font_weight(FontWeight::SEMIBOLD).text_color(text()).child(value))
+            .child(icon("chevron").size(px(12.)).text_color(text_mute()))
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_menu(menu, cx)))
+            .when(open, |d| d.child(deferred(self.dropdown(menu, 38., cx)).with_priority(2)))
     }
 
     fn option(&self, id: SharedString, label: String, selected: bool, on: impl Fn(&mut Shell, &mut Context<Shell>) + 'static, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        self.rich_option(id, None, label, "".into(), None, selected, on, cx)
+    }
+
+    /// A menu row: an optional glyph, the name with an optional line under it, an optional tag, and a tick on the picked one.
+    #[allow(clippy::too_many_arguments)]
+    fn rich_option(
+        &self,
+        id: SharedString,
+        lead: Option<AnyElement>,
+        label: String,
+        sub: SharedString,
+        tag: Option<&'static str>,
+        selected: bool,
+        on: impl Fn(&mut Shell, &mut Context<Shell>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
         div()
             .id(id)
             .w_full()
-            .px(px(10.))
-            .py(px(7.))
-            .rounded(px(R_XS))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(10.))
+            .px(px(if lead.is_some() { 8. } else { 10. }))
+            .py(px(if lead.is_some() { 6. } else { 7. }))
+            .rounded(px(R_SM))
             .text_size(rem(0.84))
+            .line_height(rem(1.12))
             .cursor_pointer()
-            .when(selected, |d| d.bg(accent_soft()).text_color(text()).font_weight(FontWeight::SEMIBOLD))
-            .when(!selected, |d| d.text_color(text_dim()).font_weight(FontWeight::MEDIUM))
-            .hover(|s| s.bg(accent_a(0.22)).text_color(text()))
-            .child(label)
+            .when(selected, |d| d.bg(rgba(0xffffff12)))
+            .hover(|s| s.bg(rgba(0xffffff1c)))
+            .children(lead.map(|l| div().size(px(30.)).flex_none().rounded(px(R_SM)).bg(accent_a(0.13)).flex().items_center().justify_center().child(l)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().w_full().truncate().font_weight(if selected { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM }).text_color(text()).child(label))
+                    .when(!sub.is_empty(), |d| d.child(div().w_full().truncate().text_size(rem(0.72)).line_height(rem(0.98)).text_color(text_mute()).child(sub))),
+            )
+            .children(tag.map(|t| div().flex_none().px(px(7.)).py(px(2.)).rounded(px(R_XS)).bg(accent_a(0.13)).text_size(rem(0.66)).line_height(rem(0.9)).font_weight(FontWeight::SEMIBOLD).text_color(accent_bright()).child(t)))
+            .child(div().size(px(14.)).flex_none().when(selected, |d| d.child(icon("check").size(px(14.)).text_color(accent_bright()))))
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.open_menu = None;
                 on(this, cx);
@@ -610,55 +633,82 @@ impl Shell {
             }))
     }
 
-    fn dropdown(&self, menu: Menu, cx: &mut Context<Self>) -> impl IntoElement {
+    fn dropdown(&self, menu: Menu, top: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.data.profile().clone();
-        let mut list = div().id("select-options").flex().flex_col().max_h(px(300.)).overflow_y_scroll().pr(px(2.));
+        let mut list = div().id("select-options").flex().flex_col().gap(px(2.)).max_h(px(320.)).overflow_y_scroll();
         let mut search = None;
+        let mut footer = None;
         match menu {
             Menu::Profile => {
                 for (i, prof) in self.data.profiles.iter().enumerate() {
                     let sel = i == self.data.active;
-                    list = list.child(self.option(format!("profile-{i}").into(), prof.name.clone(), sel, move |s, cx| s.select_profile(i, cx), cx).debug_selector(move || format!("profile-{i}")));
+                    let sub = format!("{} \u{b7} {}", prof.mc_version, loader_name(&prof.loader));
+                    list = list.child(self.rich_option(format!("profile-{i}").into(), Some(initial(&prof.name)), prof.name.clone(), sub.into(), None, sel, move |s, cx| s.select_profile(i, cx), cx).debug_selector(move || format!("profile-{i}")));
                 }
+                footer = Some(
+                    div()
+                        .id("profile-manage")
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(10.))
+                        .px(px(10.))
+                        .py(px(8.))
+                        .rounded(px(R_SM))
+                        .text_size(rem(0.8))
+                        .text_color(text_dim())
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgba(0xffffff1c)).text_color(text()))
+                        .child(icon("settings").size(px(15.)).text_color(text_mute()))
+                        .child("New, rename or share a profile")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.settings.tab = crate::settings::Tab::Profiles;
+                            this.navigate(Page::Settings, cx);
+                        })),
+                );
             }
             Menu::Loader => {
                 let (all, _) = crate::versions::list();
                 let loaders = all.iter().find(|v| v.id == p.mc_version).map(|v| v.loaders.clone()).unwrap_or_else(|| vec!["fabric", "forge", "neoforge", "quilt", "vanilla"]);
                 for l in loaders {
                     let sel = l == p.loader;
-                    list = list.child(self.option(format!("loader-{l}").into(), crate::shell::capitalize(l), sel, move |s, cx| s.set_loader(l, cx), cx));
+                    list = list.child(self.rich_option(format!("loader-{l}").into(), Some(loader_icon(l, 17.)), loader_name(l), loader_about(l).into(), None, sel, move |s, cx| s.set_loader(l, cx), cx));
                 }
             }
             Menu::Mc => {
-                search = Some(div().flex_none().p(px(4.)).pb(px(8.)).mb(px(4.)).border_b_1().border_color(line_subtle()).child(self.mc_search.clone()));
                 let q = self.mc_search.read(cx).text().trim().to_lowercase();
                 let (mut all, _) = crate::versions::list();
                 if !p.mc_version.is_empty() && !all.iter().any(|v| v.id == p.mc_version) {
                     all.insert(0, crate::versions::McVersion { id: p.mc_version.clone(), kind: "saved".into(), loaders: vec![] });
                 }
-                let groups = [("Releases", &["release", "saved"][..]), ("Snapshots", &["snapshot"][..]), ("Legacy", &["old_beta", "old_alpha"][..])];
-                let mut any = false;
+                let groups = [("Releases", &["release", "saved"][..]), ("Snapshots", &["snapshot"][..]), ("Old", &["old_beta", "old_alpha"][..])];
+                let mut tabs = crate::ui::tab_bar().w_full().bg(rgba(0x00000059));
                 for (gi, (name, kinds)) in groups.iter().enumerate() {
-                    let total = all.iter().filter(|v| kinds.contains(&v.kind.as_str())).count();
-                    if total == 0 && gi == 2 {
-                        continue;
+                    if all.iter().any(|v| kinds.contains(&v.kind.as_str())) {
+                        tabs = tabs.child(crate::ui::tab(format!("mc-tab-{gi}"), *name, q.is_empty() && self.mc_tab == gi).flex_1().px(px(6.)).on_click(cx.listener(move |this, _, _, cx| {
+                            this.mc_tab = gi;
+                            this.mc_search.update(cx, |i, cx| i.set_text("", cx));
+                            cx.notify();
+                        })));
                     }
-                    let opts: Vec<_> = all.iter().filter(|v| kinds.contains(&v.kind.as_str()) && (q.is_empty() || v.id.to_lowercase().contains(&q))).cloned().collect();
-                    if opts.is_empty() {
-                        continue;
-                    }
-                    any = true;
-                    let mut g = div().flex().flex_col().when(gi > 0, |d| d.mt(px(6.)).pt(px(6.)).border_t_1().border_color(line_subtle()));
-                    g = g.child(div().pt(px(5.)).px(px(10.)).pb(px(4.)).text_size(rem(0.74)).font_weight(FontWeight::SEMIBOLD).text_color(accent_bright()).child(format!("{name} ({total})")));
-                    for v in opts {
-                        let id = v.id.clone();
-                        let label = if v.kind == "saved" { format!("{} (saved)", v.id) } else { v.id.clone() };
-                        g = g.child(self.option(format!("mc-{id}").into(), label, id == p.mc_version, move |s, cx| s.change_mc_version(id.clone(), cx), cx));
-                    }
-                    list = list.child(g);
                 }
-                if !any {
-                    list = list.child(div().py(px(14.)).px(px(10.)).text_size(rem(0.8)).text_color(text_mute()).flex().justify_center().child("No versions match"));
+                search = Some(div().flex().flex_col().flex_none().gap(px(6.)).pb(px(6.)).child(self.mc_search.clone()).child(tabs));
+                let latest = all.iter().find(|v| v.kind == "release").map(|v| v.id.clone());
+                // Typing searches every tab; otherwise the open one is listed.
+                let shown: Vec<_> = all.iter().filter(|v| if q.is_empty() { groups[self.mc_tab.min(2)].1.contains(&v.kind.as_str()) } else { v.id.to_lowercase().contains(&q) }).collect();
+                if shown.is_empty() {
+                    list = list.child(div().py(px(18.)).text_size(rem(0.8)).text_color(text_mute()).flex().justify_center().child("No versions match"));
+                }
+                for v in shown {
+                    let id = v.id.clone();
+                    let tag = if Some(&v.id) == latest.as_ref() {
+                        Some("Latest")
+                    } else if !q.is_empty() && v.kind == "snapshot" {
+                        Some("Snapshot")
+                    } else {
+                        None
+                    };
+                    list = list.child(self.rich_option(format!("mc-{id}").into(), None, v.id.clone(), "".into(), tag, id == p.mc_version, move |s, cx| s.change_mc_version(id.clone(), cx), cx));
                 }
             }
             Menu::Nav(_) => {}
@@ -703,25 +753,32 @@ impl Shell {
                 }
             }
         }
+        let width = match menu {
+            Menu::Profile | Menu::Loader => 270.,
+            Menu::Mc => 260.,
+            _ => 200.,
+        };
         div()
             .absolute()
-            .top(px(38.))
+            .top(px(top))
             .right(px(0.))
-            .min_w(px(200.))
-            .max_h(px(360.))
+            .min_w(px(width))
+            .when(matches!(menu, Menu::Profile | Menu::Loader | Menu::Mc), |d| d.w(px(width)))
+            .max_h(px(420.))
             .flex()
             .flex_col()
-            .p(px(5.))
+            .p(px(6.))
             .rounded(px(R_MD))
             .border_1()
             .border_color(line_strong())
-            .bg(rgba(0x121217f0))
+            .bg(rgb(0x1a1a1d))
             .shadow_lg()
             .occlude()
             .cursor_default()
             .children(search)
             .child(list)
-            .with_animation("dropdown-in", crate::ui::menu_in(), |d, t| d.opacity(t).top(px(38. - 4. * (1. - t))))
+            .children(footer.map(|f| div().mt(px(6.)).pt(px(6.)).border_t_1().border_color(line()).child(f)))
+            .with_animation("dropdown-in", crate::ui::menu_in(), move |d, t| d.opacity(t).top(px(top - 4. * (1. - t))))
     }
 
     /// TopBar.tsx.
@@ -740,50 +797,60 @@ impl Shell {
                 i.set_placeholder(hint)
             });
         }
-        let (_, live) = crate::versions::list();
         div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(12.))
-            .py(px(11.))
+            .h(px(56.) + gpui::px(1.))
             .px(px(20.))
             .bg(bg_base())
             .border_b_1()
             .border_color(line_subtle())
-            .child(div().flex_none().font_family(DISPLAY).text_size(rem(1.0)).text_color(text()).child(title))
+            .child(div().flex_none().font_family(DISPLAY).text_size(rem(1.2)).line_height(rem(1.4)).text_color(text()).child(title))
             .child(
                 div()
                     .ml_auto()
+                    .min_w_0()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(10.))
                     .children(searchable.then(|| {
                         div()
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .h(px(34.))
-                            .w(px(220.))
+                            .h(px(40.))
+                            .w(px(230.))
+                            .min_w(px(120.))
+                            .flex_shrink()
                             .pl(px(12.))
                             .bg(bg_panel())
-                            .border_1()
-                            .border_color(line())
-                            .rounded(px(R_SM))
+                            .rounded(px(R_SM + 2.))
                             .text_color(text_dim())
-                            .child(icon("search").size(px(16.)).text_color(text_dim()))
-                            .child(div().flex_1().child(self.search.clone()))
+                            .child(icon("search").size(px(16.)).text_color(text_mute()))
+                            .child(div().flex_1().min_w_0().child(self.search.clone()))
                     }))
-                    .child(self.picker("pill-profile", "Profile", p.name.clone(), Menu::Profile, cx))
-                    .child(self.picker("pill-mc", if live { "MC" } else { "MC\u{2026}" }, p.mc_version.clone(), Menu::Mc, cx))
-                    .child(self.picker("pill-loader", "Loader", crate::shell::capitalize(&p.loader), Menu::Loader, cx)),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(2.))
+                            .rounded(px(R_SM + 2.))
+                            .bg(bg_panel())
+                            .child(self.segment("pill-profile", initial(&p.name), "Profile".into(), p.name.clone(), Menu::Profile, cx))
+                            .child(div().w(px(1.)).h(px(20.)).bg(line()))
+                            .child(self.segment("pill-mc", icon("packs").size(px(16.)).text_color(accent_bright()).into_any_element(), "Minecraft".into(), p.mc_version.clone(), Menu::Mc, cx))
+                            .child(div().w(px(1.)).h(px(20.)).bg(line()))
+                            .child(self.segment("pill-loader", loader_icon(&p.loader, 16.), "Loader".into(), loader_name(&p.loader), Menu::Loader, cx)),
+                    ),
             )
     }
 
     /// StatusBar.tsx.
     pub(crate) fn status_bar(&self) -> impl IntoElement {
         let p = self.data.profile();
-        let who = self.data.account.as_ref().map_or("Not signed in".to_string(), |a| a.name.clone());
         let dot = if self.game_running { success() } else if self.launching { rgb(0xf59e0b) } else { accent() };
         let session = if self.game_running { format!(" \u{b7} session {}", format_playtime(self.data.session_ms)) } else { String::new() };
         div()
@@ -798,16 +865,17 @@ impl Shell {
             .border_color(line_subtle())
             .text_size(rem(0.72))
             .text_color(text_mute())
-            .child(div().size(px(7.)).flex_none().rounded_full().bg(dot))
-            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(self.status.clone()))
-            .child(div().ml_auto().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!(
-                "{who} \u{b7} {} \u{b7} {}{session} \u{b7} MC {} \u{b7} {} \u{b7} {} GB",
-                p.name,
-                format_playtime(self.data.total_ms),
-                p.mc_version,
-                p.loader,
-                xclient_core::js::number_to_string(p.memory_gb)
-            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().size(px(7.)).flex_none().rounded_full().bg(dot))
+                    .child(div().flex_1().min_w_0().truncate().child(self.status.clone())),
+            )
+            .child(div().flex_none().child(format!("{} played{session} \u{b7} {} GB RAM", format_playtime(self.data.total_ms), xclient_core::js::number_to_string(p.memory_gb))))
     }
 
     /// Clicks outside an open menu close it (SelectMenu's outside mousedown).
@@ -1185,6 +1253,37 @@ impl Shell {
             });
         })
         .detach();
+    }
+}
+
+/// The first letter of a profile's name, for its little tile.
+fn initial(name: &str) -> AnyElement {
+    let c = name.trim().chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
+    div().font_family(DISPLAY).text_size(rem(0.95)).line_height(rem(1.1)).text_color(accent_bright()).child(c).into_any_element()
+}
+
+fn loader_name(l: &str) -> String {
+    match l {
+        "neoforge" => "NeoForge".into(),
+        l => crate::shell::capitalize(l),
+    }
+}
+
+fn loader_icon(l: &str, size: f32) -> AnyElement {
+    let name = match l {
+        "fabric" | "forge" | "neoforge" | "quilt" => format!("loader-{l}"),
+        _ => "loader-vanilla".into(),
+    };
+    icon(&name).size(px(size)).text_color(accent_bright()).into_any_element()
+}
+
+fn loader_about(l: &str) -> &'static str {
+    match l {
+        "fabric" => "Light and fast, most mods",
+        "forge" => "The classic loader for big mods",
+        "neoforge" => "The newer take on Forge",
+        "quilt" => "Runs most Fabric mods too",
+        _ => "Plain Minecraft, no mods",
     }
 }
 

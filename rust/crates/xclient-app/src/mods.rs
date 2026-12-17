@@ -7,7 +7,7 @@ use crate::data::{self, Snapshot};
 use crate::library::{self, Item, Removal};
 use crate::shell::{Page, Shell};
 use crate::theme::*;
-use gpui::{Context, FontWeight, IntoElement, ObjectFit, PathPromptOptions, SharedString, div, img, prelude::*};
+use gpui::{Context, FontWeight, IntoElement, ObjectFit, PathPromptOptions, SharedString, div, img, prelude::*, rgba};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use xclient_core::{game_log, http, js, launcher_store, library_sync, mod_migrate};
@@ -433,35 +433,73 @@ pub(crate) fn note(text: impl Into<SharedString>) -> impl IntoElement {
     div().flex_none().text_size(crate::ui::rem(0.78)).line_height(gpui::relative(1.4)).text_color(text_mute()).child(text.into())
 }
 
-/// ImportZone's `.drop-zone`: a dashed box with the title in the pixel font, a line about it and Add files.
-pub(crate) fn drop_zone(id: &'static str, kind: &'static str, title: &'static str, subtitle: SharedString, cx: &mut Context<Shell>) -> impl IntoElement {
+/// The line on top of My Mods, Mod Packs and Resource Packs: how many there are, what the update
+/// check found (with Update all when there is something to update), and Add files.
+pub(crate) fn library_head(shell: &Shell, id: &'static str, kind: &'static str, title: String, hint: SharedString, updates: bool, cx: &mut Context<Shell>) -> impl IntoElement {
+    let p = shell.data.profile();
+    let pending = shell.mods.updates.values().filter(|r| outdated(r)).count();
+    let busy = !shell.mods.updating.is_empty();
+    let check = updates.then(|| match shell.mods.check {
+        Check::Checking => (text_mute(), "Checking for updates\u{2026}".to_string()),
+        Check::Failed => (warning(), "Can't check for updates right now".into()),
+        Check::Idle if pending > 0 => (accent_bright(), format!("{pending} update{} for {}", if pending == 1 { "" } else { "s" }, p.mc_version)),
+        Check::Idle => (success(), format!("Up to date for {}", p.mc_version)),
+    });
+    let mut actions = div().flex().flex_none().items_center().gap(px(8.));
+    if let Some((dot, text)) = check {
+        actions = actions.child(
+            div().flex().items_center().gap(px(7.)).mr(px(6.)).text_size(crate::ui::rem(0.78)).text_color(text_dim()).whitespace_nowrap().child(div().size(px(6.)).rounded_full().bg(dot)).child(text),
+        );
+        if pending > 0 || busy {
+            actions = actions.child(
+                btn("update-all".into(), if busy { "Updating\u{2026}" } else { "Update all" }, false, false).when(busy, |d| d.opacity(0.42).cursor_default()).on_click(cx.listener(move |this, _, _, cx| {
+                    if pending > 0 && this.mods.updating.is_empty() {
+                        this.update_mods(None, cx)
+                    }
+                })),
+            );
+        }
+    }
     div()
         .flex()
-        .flex_col()
+        .flex_none()
         .items_center()
-        .px(px(24.))
-        .py(px(32.))
-        .mb(px(18.))
-        .rounded(px(R_MD))
-        .border(px(1.5))
-        .border_dashed()
-        .border_color(line_strong())
-        .bg(gpui::Rgba { r: 0.078 + accent().r * 0.05, g: 0.078 + accent().g * 0.05, b: 0.082 + accent().b * 0.05, a: 1.0 })
-        .drag_over::<gpui::ExternalPaths>(|s, _, _, _| s.border_color(accent()).bg(accent_soft()))
-        .child(div().mb(px(6.)).font_family(crate::ui::DISPLAY).text_size(crate::ui::rem(0.96)).font_weight(FontWeight::BOLD).text_color(text()).child(title))
-        .child(div().mb(px(16.)).text_size(crate::ui::rem(0.85)).text_color(text_dim()).text_center().child(subtitle))
-        .child(btn(id.into(), "Add files", true, false).on_click(cx.listener(move |this, _, _, cx| this.import_files(kind, cx))))
+        .justify_between()
+        .gap(px(16.))
+        .mb(px(14.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(div().text_size(crate::ui::rem(0.94)).font_weight(FontWeight::SEMIBOLD).text_color(text()).child(title))
+                .child(div().w_full().truncate().text_size(crate::ui::rem(0.8)).text_color(text_mute()).child(hint)),
+        )
+        .child(actions.child(btn(id.into(), "Add files", true, false).on_click(cx.listener(move |this, _, _, cx| this.import_files(kind, cx)))))
 }
 
-/// `.empty`: a dashed panel with a centred note.
+/// "36 mods, 25 on".
+pub(crate) fn count_line(items: &[Item], one: &str) -> String {
+    let on = items.iter().filter(|i| i.enabled).count();
+    match items.len() {
+        0 => format!("No {one}s yet"),
+        n => format!("{n} {one}{}, {on} on", if n == 1 { "" } else { "s" }),
+    }
+}
+
+/// The panel the rows sit in.
+pub(crate) fn lib_list() -> gpui::Div {
+    div().flex().flex_col().gap(px(2.)).p(px(6.)).rounded(px(R_MD)).bg(bg_panel())
+}
+
+/// A panel with a centred note, for an empty list.
 pub(crate) fn empty(text: impl Into<SharedString>) -> impl IntoElement {
     div()
         .px(px(20.))
-        .py(px(44.))
+        .py(px(56.))
         .rounded(px(R_MD))
-        .border_1()
-        .border_dashed()
-        .border_color(line())
         .bg(bg_panel())
         .text_center()
         .text_size(crate::ui::rem(0.88))
@@ -469,18 +507,16 @@ pub(crate) fn empty(text: impl Into<SharedString>) -> impl IntoElement {
         .child(text.into())
 }
 
-/// `.lib-row`: icon (or the initial), title and a line under it; the caller adds the tag and buttons.
+/// A list row: icon (or the initial), title and a line under it; the caller adds the tag and buttons.
 pub(crate) fn lib_row(id: String, enabled: bool, icon: Option<std::path::PathBuf>, title: &str, info: String) -> gpui::Stateful<gpui::Div> {
     let initial = title.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
     let sel = id.clone();
     let icon = match icon {
-        Some(p) => div().size(px(40.)).flex_none().rounded(px(R_SM)).overflow_hidden().border_1().border_color(line()).bg(bg_elevated()).child(img(p).size_full().object_fit(ObjectFit::Cover)),
+        Some(p) => div().size(px(38.)).flex_none().child(img(p).size_full().rounded(px(R_SM)).object_fit(ObjectFit::Cover)),
         None => div()
-            .size(px(40.))
+            .size(px(38.))
             .flex_none()
             .rounded(px(R_SM))
-            .border_1()
-            .border_color(line_accent())
             .bg(accent_a(0.10))
             .flex()
             .items_center()
@@ -497,60 +533,45 @@ pub(crate) fn lib_row(id: String, enabled: bool, icon: Option<std::path::PathBuf
         .flex()
         .items_center()
         .gap(px(12.))
-        .px(px(14.))
-        .py(px(11.))
-        .rounded(px(R_MD))
-        .bg(bg_panel())
-        .border_1()
-        .border_color(line())
+        .px(px(10.))
+        .py(px(8.))
+        .rounded(px(R_SM))
         .cursor_pointer()
-        .hover(|s| s.border_color(line_strong()).bg(bg_elevated()))
-        .when(!enabled, |d| d.opacity(0.55))
-        .child(icon)
+        .hover(|s| s.bg(rgba(0xffffff0b)))
+        .child(icon.when(!enabled, |d| d.opacity(0.45)))
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .flex()
                 .flex_col()
+                .when(!enabled, |d| d.opacity(0.5))
                 .child(div().text_size(crate::ui::rem(0.9)).font_weight(FontWeight::SEMIBOLD).text_color(text()).truncate().child(title.to_string()))
                 .child(div().text_size(crate::ui::rem(0.75)).text_color(text_mute()).truncate().child(info)),
         )
 }
 
-/// The line above My Mods and Resource Packs: what the update check found, and Update all.
-pub(crate) fn update_bar(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
-    let p = shell.data.profile();
-    let pending = shell.mods.updates.values().filter(|r| outdated(r)).count();
-    let busy = !shell.mods.updating.is_empty();
-    let bar_note = match shell.mods.check {
-        Check::Checking => format!("Checking for updates for {}…", p.mc_version),
-        Check::Failed => "Can't reach Modrinth to check updates".into(),
-        Check::Idle if pending > 0 => format!("{pending} mod/resource pack update{} for {}", if pending == 1 { "" } else { "s" }, p.mc_version),
-        Check::Idle => format!("Mods and resource packs are up to date for {}", p.mc_version),
-    };
+/// The switch and the bin at the end of a list row.
+pub(crate) fn row_controls(n: usize, item: &Item, cx: &mut Context<Shell>) -> impl IntoElement {
+    let (toggle_item, remove_id) = (item.clone(), item.id.clone());
     div()
         .flex()
+        .flex_none()
         .items_center()
-        .justify_between()
-        .gap(px(12.))
-        .mb(px(12.))
-        .px(px(14.))
-        .py(px(10.))
-        .rounded(px(R_MD))
-        .border_1()
-        .border_color(line())
-        .bg(bg_panel())
-        .child(div().min_w_0().text_size(crate::ui::rem(0.75)).text_color(text_mute()).child(bar_note))
-        .child(
-            btn("update-all".into(), if busy { "Updating…" } else { "Update all" }, true, false)
-                .when(pending == 0 || busy, |d| d.opacity(0.42).cursor_default())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if pending > 0 && this.mods.updating.is_empty() {
-                        this.update_mods(None, cx)
-                    }
-                })),
-        )
+        .gap(px(8.))
+        .child(crate::ui::switch(SharedString::from(format!("toggle-{n}")), item.enabled, false).debug_selector(move || format!("toggle-{n}")).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.toggle_mod(&toggle_item, cx)
+        })))
+        .child(crate::ui::icon_button(format!("remove-{n}"), "trash", "Remove", true).on_click(cx.listener(move |this, _, _, cx| {
+            cx.stop_propagation();
+            this.remove_mod(&remove_id, cx)
+        })))
+}
+
+/// The parts that say something, with dots between.
+pub(crate) fn joined(parts: &[&str]) -> String {
+    parts.iter().map(|p| p.trim()).filter(|p| !p.is_empty() && *p != "\u{b7}").collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 impl Shell {
@@ -603,14 +624,11 @@ impl Shell {
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let all = shell.mods.items(&shell.data.profile().id.clone());
     shell.ensure_update_check(&all, cx);
-    let mut page = div().flex().flex_col();
-    page = page.child(update_bar(shell, cx));
-    page = page.child(drop_zone("import-mods", "mod", "Import client mods", "Drop in .jar files from anywhere: Fabric, Forge, or NeoForge client mods.".into(), cx));
-
     shell.ensure_icons(&all, cx);
     let query = shell.search.read(cx).text().to_string();
     let all_mods: Vec<Item> = all.into_iter().filter(|i| i.kind == "mod").collect();
     let mods: Vec<Item> = all_mods.iter().filter(|i| library::matches(i, &query, true)).cloned().collect();
+    let page = div().flex().flex_col().child(library_head(shell, "import-mods", "mod", count_line(&all_mods, "mod"), "Drop .jar files anywhere on this window to add them.".into(), true, cx));
     if !all_mods.is_empty() && mods.is_empty() {
         return page.child(empty(format!("No mods match \u{201c}{}\u{201d}.", query.trim())));
     }
@@ -618,22 +636,13 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         return page.child(empty("No mods on this profile yet. Browse or import a .jar. Mods only appear on the profile you add them to."));
     }
 
-    let mut list = div().flex().flex_col().gap(px(8.));
+    let mut list = lib_list();
     for (n, item) in mods.into_iter().enumerate() {
-        let mut info = format!(
-            "{} \u{b7} {} \u{b7} {} \u{b7} {}",
-            if item.enabled { "Enabled" } else { "Disabled" },
-            item.source,
-            item.loader,
-            item.version
-        );
-        if !item.description.is_empty() {
-            info.push_str(" \u{b7} ");
-            info.extend(item.description.chars().take(80));
-        }
+        let about: String = item.description.chars().take(80).collect();
+        let info = joined(&[&item.version, &crate::shell::capitalize(&item.loader), &about]);
         let row_update = shell.mods.updates.get(&item.id).cloned();
         let update: gpui::AnyElement = if shell.mods.updating.contains(&item.id) {
-            btn(format!("updating-{n}").into(), "Updating\u{2026}", true, false).opacity(0.42).cursor_default().into_any_element()
+            btn(format!("updating-{n}").into(), "Updating\u{2026}", false, false).opacity(0.42).cursor_default().into_any_element()
         } else if row_update.as_ref().is_some_and(outdated) {
             let id = item.id.clone();
             btn(format!("update-{n}").into(), "Update", true, false)
@@ -642,43 +651,22 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     this.update_mods(Some(id.clone()), cx)
                 }))
                 .into_any_element()
-        } else if let Some(row) = row_update {
-            let st = js::or_empty(row.get("status"));
-            update_note(if st == "current" || st == "update" { "Up to date" } else { "No update found" }).into_any_element()
         } else {
-            match shell.mods.check {
-                Check::Checking => update_note("Checking\u{2026}").into_any_element(),
-                Check::Failed => update_note("Can't check updates").into_any_element(),
-                Check::Idle => div().into_any_element(),
-            }
+            // The line on top says whether everything is up to date.
+            div().into_any_element()
         };
-        let toggle_item = item.clone();
-        let remove_id = item.id.clone();
         let detail = item_as_catalog(&item);
         let icon = shell.mods.icons.get(&item.icon_url).cloned().flatten();
         list = list.child(
             lib_row(format!("mod-row-{n}"), item.enabled, icon, &item.title, info)
                 .on_click(cx.listener(move |this, _, _, cx| this.open_detail(detail.clone(), cx)))
-                .child(crate::browse::tag(&item.source, if item.source == "modrinth" || item.source == "curseforge" || item.source == "fabric" { &item.source } else { "local" }))
+                // Where it came from, when that says something (most local rows would all say the same).
+                .when(matches!(item.source.as_str(), "modrinth" | "curseforge" | "fabric"), |d| d.child(crate::browse::tag(&item.source, &item.source)))
                 .child(update)
-                .child(
-                    btn(format!("toggle-{n}").into(), if item.enabled { "Disable" } else { "Enable" }, !item.enabled, false).on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.toggle_mod(&toggle_item, cx)
-                    })),
-                )
-                .child(btn(format!("remove-{n}").into(), "Remove", false, true).on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.remove_mod(&remove_id, cx)
-                }))),
+                .child(row_controls(n, &item, cx)),
         );
     }
     page.child(list)
-}
-
-/// `.lib-update-note`.
-fn update_note(text: &'static str) -> impl IntoElement {
-    div().flex_none().whitespace_nowrap().text_size(crate::ui::rem(0.75)).text_color(text_mute()).child(text)
 }
 
 /// LibraryView / ImportZone's asCatalog: a library item as the detail window takes it.

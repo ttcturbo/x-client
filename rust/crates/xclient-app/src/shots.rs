@@ -45,12 +45,29 @@ fn scrolls() -> Vec<f32> {
     out
 }
 
+/// What to show for each picture: the page, then with `--shot-ui` every Settings tab and every top bar menu.
+fn views() -> Vec<(String, Page, Option<crate::settings::Tab>, Option<crate::chrome::Menu>)> {
+    use crate::chrome::Menu;
+    let mut out: Vec<_> = PAGES.into_iter().filter(|p| wanted(*p)).map(|p| (format!("{p:?}").to_lowercase(), p, None, None)).collect();
+    if std::env::args().any(|a| a == "--shot-ui") {
+        out.extend(crate::settings::Tab::ALL.into_iter().map(|(t, key, _)| (format!("settings-{key}"), Page::Settings, Some(t), None)));
+        out.extend([("profile", Menu::Profile), ("mc", Menu::Mc), ("loader", Menu::Loader)].into_iter().map(|(n, m)| (format!("menu-{n}"), Page::Library, None, Some(m))));
+    }
+    out
+}
+
 pub fn run(handle: WindowHandle<Shell>, out: std::path::PathBuf, cx: &mut App) {
     let _ = std::fs::create_dir_all(&out);
     cx.spawn(async move |cx| {
         cx.background_executor().timer(Duration::from_millis(2500)).await;
-        for page in PAGES.into_iter().filter(|p| wanted(*p)) {
-            let _ = handle.update(cx, |shell, _, cx| shell.navigate(page, cx));
+        for (name, page, tab, menu) in views() {
+            let _ = handle.update(cx, |shell, _, cx| {
+                shell.navigate(page, cx);
+                if let Some(t) = tab {
+                    shell.settings.tab = t;
+                }
+                shell.open_menu = menu;
+            });
             // XCLIENT_SHOT_SETTLE_MS: capture sooner, e.g. mid tab transition.
             let settle = std::env::var("XCLIENT_SHOT_SETTLE_MS").ok().and_then(|v| v.parse().ok());
             cx.background_executor().timer(Duration::from_millis(settle.unwrap_or(1800))).await;
@@ -68,7 +85,6 @@ pub fn run(handle: WindowHandle<Shell>, out: std::path::PathBuf, cx: &mut App) {
                     cx.notify();
                 });
                 cx.background_executor().timer(Duration::from_millis(if i == 0 { 0 } else { 400 })).await;
-                let name = format!("{page:?}").to_lowercase();
                 let file = out.join(if i == 0 { format!("{name}.png") } else { format!("{name}-{i}.png") });
                 match own_window().and_then(crate::overlay::helper::grab_hwnd) {
                     Some((w, h, mut bgra)) => {

@@ -101,7 +101,7 @@ pub fn brand_x(size: f32) -> Img {
 /// The big flat X behind the Play hero (handmade.css: accent at 18%, the cuts in the panel
 /// colour), rendered once at 1024px and sized by its box.
 pub fn hero_x_img() -> Img {
-    use crate::theme::{accent, bg_panel};
+    use crate::home_theme::{accent, bg_panel};
     let slits: String = X_SLITS.iter().map(|s| format!(r#"<path d="{s}" fill="{}"/>"#, hex(bg_panel()))).collect();
     let svg = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><g opacity="0.18"><path d="{X_PATH_D}" fill="{}"/><g>{slits}</g></g></svg>"#,

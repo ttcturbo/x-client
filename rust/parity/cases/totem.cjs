@@ -67,7 +67,7 @@ function stateJson(rng) {
   pick('textureName', ['My totem', null]);
   pick('xTotem', [true, false]);
   pick('xTotemAccent', ['#a855f7', '#22c55e', null]);
-  pick('xTotemVersion', [1, 2, null]);
+  pick('xTotemVersion', [1, 2, 3, null]);
   pick('textureMeta', ['{"animation":{"frametime":2}}', null]);
   pick('textureFrames', [4, 0, null]);
   pick('soundStored', ['totem_pop.ogg', 'gone.ogg', null]);

@@ -25,7 +25,33 @@ const LAUNCH_FIELDS: [(&str, &str, &str, &str); 5] = [
     ("postExitHook", "Post-exit hook", "Enter post-exit command\u{2026}", "Runs after Minecraft closes."),
 ];
 
+/// The tabs across the top of Settings.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Tab {
+    #[default]
+    General,
+    Look,
+    Crosshair,
+    Profiles,
+    Performance,
+    Java,
+    Recording,
+}
+
+impl Tab {
+    pub const ALL: [(Tab, &'static str, &'static str); 7] = [
+        (Tab::General, "general", "General"),
+        (Tab::Look, "look", "Look"),
+        (Tab::Crosshair, "crosshair", "Crosshair"),
+        (Tab::Profiles, "profiles", "Accounts & profiles"),
+        (Tab::Performance, "performance", "Performance"),
+        (Tab::Java, "java", "Java"),
+        (Tab::Recording, "recording", "Recording"),
+    ];
+}
+
 pub struct SettingsState {
+    pub tab: Tab,
     pub rename: Entity<TextInput>,
     pub fields: Vec<Entity<TextInput>>,
     /// The profile the boxes currently show.
@@ -85,7 +111,7 @@ impl SettingsState {
             }
         })
         .detach();
-        Self { rename, fields, synced: String::new(), generation: 0, import, hex, rainbow_on: false, share_code: None, share_busy: false, java: None, java_for: String::new(), sys: None, sys_busy: false, java_busy: false, java_progress: (0.0, String::new()), java_confirm: None, play_after_java: false, xh_backdrop: 0, hud_pct: None }
+        Self { tab: Tab::default(), rename, fields, synced: String::new(), generation: 0, import, hex, rainbow_on: false, share_code: None, share_busy: false, java: None, java_for: String::new(), sys: None, sys_busy: false, java_busy: false, java_progress: (0.0, String::new()), java_confirm: None, play_after_java: false, xh_backdrop: 0, hud_pct: None }
     }
 }
 
@@ -748,29 +774,29 @@ pub(crate) fn section(title: &'static str, about: impl Into<SharedString>) -> gp
         .flex()
         .flex_col()
         .min_w_0()
-        .child(div().mb(px(4.)).font_family(crate::ui::DISPLAY).text_size(rem(0.82)).line_height(rem(1.05)).text_color(text()).child(title.to_uppercase()))
-        .child(div().min_w_0().mb(px(10.)).max_w(rem(29.)).text_size(rem(0.83)).line_height(relative(1.4)).text_color(text_dim()).child(about.into()))
+        .child(div().mb(px(4.)).font_family(crate::ui::DISPLAY).text_size(rem(1.0)).line_height(rem(1.25)).text_color(text()).child(title))
+        .child(div().min_w_0().mb(px(12.)).max_w(rem(44.)).text_size(rem(0.83)).line_height(relative(1.45)).text_color(text_mute()).child(about.into()))
 }
 
 /// `.settings-card`: rows inside are split by `rows`.
 pub(crate) fn card() -> gpui::Div {
-    div().flex().flex_col().min_w_0().border_1().border_color(line()).rounded(px(R_MD)).bg(bg_panel()).px(px(16.)).py(px(14.))
+    div().flex().flex_col().min_w_0().rounded(px(R_MD)).bg(bg_panel()).px(px(18.)).py(px(16.))
 }
 
 /// `.settings-card > .settings-row + .settings-row`: 12px apart with a hairline between.
 fn rows(items: Vec<gpui::AnyElement>) -> gpui::Div {
     let mut c = card();
     for (i, it) in items.into_iter().enumerate() {
-        c = c.child(div().flex().flex_col().min_w_0().when(i > 0, |d| d.mt(px(12.)).pt(px(12.)).border_t_1().border_color(line_subtle())).child(it));
+        c = c.child(div().flex().flex_col().min_w_0().when(i > 0, |d| d.mt(px(14.)).pt(px(14.)).border_t_1().border_color(line())).child(it));
     }
     c
 }
 
 /// `.settings-card-stack` of `.settings-block`s.
 fn stack(blocks: Vec<gpui::AnyElement>) -> gpui::Div {
-    let mut c = div().flex().flex_col().min_w_0().border_1().border_color(line()).rounded(px(R_MD)).bg(bg_panel()).overflow_hidden();
+    let mut c = div().flex().flex_col().min_w_0().rounded(px(R_MD)).bg(bg_panel());
     for (i, b) in blocks.into_iter().enumerate() {
-        c = c.child(div().flex().flex_col().min_w_0().px(px(16.)).py(px(13.)).when(i > 0, |d| d.border_t_1().border_color(line_subtle())).child(b));
+        c = c.child(div().flex().flex_col().min_w_0().px(px(18.)).py(px(16.)).when(i > 0, |d| d.border_t_1().border_color(line())).child(b));
     }
     c
 }
@@ -782,8 +808,8 @@ pub(crate) fn row_copy(title: impl Into<SharedString>, sub: impl Into<SharedStri
         .flex_col()
         .gap(px(3.))
         .min_w_0()
-        .child(div().w_full().min_w_0().text_size(rem(0.9)).line_height(relative(1.25)).font_weight(FontWeight::BOLD).text_color(text()).child(title.into()))
-        .when(!sub.is_empty(), |d| d.child(div().w_full().min_w_0().text_size(rem(0.8)).line_height(relative(1.35)).text_color(text_dim()).child(sub)))
+        .child(div().w_full().min_w_0().text_size(rem(0.9)).line_height(relative(1.25)).font_weight(FontWeight::SEMIBOLD).text_color(text()).child(title.into()))
+        .when(!sub.is_empty(), |d| d.child(div().w_full().min_w_0().text_size(rem(0.8)).line_height(relative(1.4)).text_color(text_mute()).child(sub)))
 }
 
 /// `.settings-row`: copy on the left, the control on the right.
@@ -801,13 +827,13 @@ pub(crate) fn chip(id: SharedString, label: impl Into<SharedString>, on: bool) -
     crate::ui::button(id, label, if on { crate::ui::Btn::Primary } else { crate::ui::Btn::Ghost }, false).debug_selector(move || sel.clone())
 }
 
-/// The On / Off button of a toggle row (`btn-primary` when on, `btn-ghost` when off).
+/// The switch of a toggle row.
 pub(crate) fn toggle(id: &'static str, on: bool) -> gpui::Stateful<gpui::Div> {
     onoff(id, on, false)
 }
 
 fn onoff(id: &'static str, on: bool, disabled: bool) -> gpui::Stateful<gpui::Div> {
-    crate::ui::button(id, if on { "On" } else { "Off" }, if on { crate::ui::Btn::Primary } else { crate::ui::Btn::Ghost }, disabled).debug_selector(move || id.to_string())
+    crate::ui::switch(id, on, disabled).debug_selector(move || id.to_string())
 }
 
 /// `.settings-hint`.
@@ -830,23 +856,6 @@ fn stat_row(label: impl Into<SharedString>, value: impl Into<SharedString>, last
 /// `.settings-subhead` (handmade: sentence case, 0.74rem semibold, muted).
 fn subhead(t: &'static str) -> gpui::Div {
     div().mb(px(8.)).text_size(rem(0.74)).font_weight(FontWeight::SEMIBOLD).text_color(text_mute()).child(t)
-}
-
-/// `.xh-switch`: a 40x22 pill with a round knob.
-fn xh_switch(id: impl Into<gpui::ElementId>, on: bool, disabled: bool) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .relative()
-        .flex_none()
-        .w(px(40.))
-        .h(px(22.))
-        .rounded_full()
-        .border_1()
-        .when(on, |d| d.bg(accent()).border_color(gpui::transparent_black()))
-        .when(!on, |d| d.bg(bg_hover()).border_color(line()))
-        .child(div().absolute().top(px(2.)).left(px(if on { 20. } else { 2. })).size(px(16.)).rounded_full().bg(if on { on_accent() } else { text_dim() }))
-        .when(disabled, |d| d.opacity(0.4))
-        .when(!disabled, |d| d.cursor_pointer())
 }
 
 fn hex_rgb(h: &str) -> gpui::Rgba {
@@ -1090,11 +1099,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             .items_center()
             .gap(px(7.))
             .px(px(10.))
-            .py(px(3.))
+            .py(px(2.))
             .rounded(px(R_SM))
-            .border_1()
-            .border_color(line())
-            .bg(bg_elevated())
+            .bg(gpui::rgba(0xffffff12))
             .text_size(rem(0.82))
             .text_color(text_dim())
             .child(div().size(px(20.)).rounded(px(R_XS)).bg(hex_rgb(&cur_accent)))
@@ -1102,7 +1109,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             .child(div().id("accent-hex-apply").cursor_pointer().hover(|s| s.text_color(text())).child("Custom").on_click(cx.listener(|this, _, _, cx| this.apply_hex(cx)))),
     );
     let accent_block = row_stack(
-        row_copy("Accent color", "Presets, custom color, or animated rainbow. Text stays black."),
+        row_copy("Accent color", "Pick one, type your own color, or let it cycle through the rainbow."),
         div()
             .flex()
             .flex_wrap()
@@ -1111,7 +1118,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             .child(swatches)
             .child(chip("settings-rainbow".into(), if rainbow { "Rainbow on" } else { "Rainbow mode" }, rainbow).on_click(cx.listener(move |this, _, _, cx| this.set_rainbow(!rainbow, cx)))),
     );
-    let appearance = section("Appearance", "Launcher chrome, accent, and how big the in-game HUD is.").child(stack(vec![
+    let appearance = section("Appearance", "The launcher's size and color, and how big the in-game HUD is.").child(stack(vec![
         ui_block,
         hud_block,
         row(row_copy("24-hour clock", "HUD and launcher clock use 14:05 instead of 2:05 PM."), toggle("settings-military", military).on_click(cx.listener(move |this, _, _, cx| this.set_military_time(!military, cx)))),
@@ -1148,13 +1155,14 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .on_click(cx.listener(move |this, _, _, cx| this.set_crosshair(None, json!({ "style": v }), cx))),
         );
     }
-    let mut colors = div().flex().flex_wrap().items_center().gap(px(8.));
+    let mut colors = div().flex().items_center().gap(px(8.));
     for (v, name) in XH_COLORS {
         let active = xh_color == v;
         colors = colors.child(
             div()
                 .id(SharedString::from(format!("xh-color-{}", v.trim_start_matches('#'))))
                 .size(px(28.))
+                .flex_none()
                 .rounded_full()
                 .border_2()
                 .border_color(if active { gpui::rgb(0xffffff) } else { gpui::rgba(0xffffff29) })
@@ -1253,7 +1261,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .when(!usable, |d| d.opacity(0.5))
                 .child(row(
                     row_copy(label, sub),
-                    xh_switch(SharedString::from(format!("xh-{key}")), on, !usable).on_click(cx.listener(move |this, _, _, cx| {
+                    crate::ui::switch(SharedString::from(format!("xh-{key}")), on, !usable).on_click(cx.listener(move |this, _, _, cx| {
                         if usable {
                             this.set_crosshair(None, json!({ key: !on }), cx)
                         }
@@ -1285,7 +1293,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         );
     }
     let xh_card = stack(vec![
-        row(row_copy("Custom crosshair", if xh_on { "On: the game uses the crosshair below." } else { "Off: the game uses the vanilla crosshair." }), xh_switch("xh-enable", xh_on, false).debug_selector(|| "xh-enable".into()).on_click(cx.listener(move |this, _, _, cx| this.set_crosshair(Some(!xh_on), json!({}), cx)))),
+        row(row_copy("Custom crosshair", if xh_on { "On: the game uses the crosshair below." } else { "Off: the game uses the vanilla crosshair." }), crate::ui::switch("xh-enable", xh_on, false).debug_selector(|| "xh-enable".into()).on_click(cx.listener(move |this, _, _, cx| this.set_crosshair(Some(!xh_on), json!({}), cx)))),
         row_stack(row_copy("Shape", ""), styles.finish(6, 6.0)),
         row_stack(row_copy("Color", "Bright colors with the outline on stay easiest to see."), colors),
         metrics.into_any_element(),
@@ -1326,8 +1334,6 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .gap(px(8.))
         .p(px(12.))
         .min_h(px(200.))
-        .border_1()
-        .border_color(line())
         .rounded(px(R_MD))
         .bg(bg_panel())
         .child(div().text_size(rem(0.74)).font_weight(FontWeight::SEMIBOLD).text_color(text_mute()).child("Preview \u{b7} in-game size"))
@@ -1338,7 +1344,6 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             this.set_crosshair(None, json!({ "style": "cross", "color": "accent", "size": 16, "gap": 4, "thickness": 2, "outline": true, "dot": false, "dynamic": true, "showInF5": true }), cx)
         })));
     let crosshair = section("Crosshair", "Replaces the vanilla crosshair in game. Changes show up live, and the preview is drawn exactly the way the game draws it. You can also edit it in game from Right Shift.")
-        .max_w(px(860.))
         .child(div().flex().items_start().gap(px(12.)).child(xh_card.flex_1()).child(preview));
 
     // Microsoft accounts
@@ -1353,13 +1358,13 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             chip("settings-sign-in".into(), if shell.signing_in { "Opening\u{2026}" } else { "Sign in" }, true).on_click(cx.listener(|this, _, _, cx| this.sign_in(cx))),
         )])
     } else {
-        let mut list = div().flex().flex_col().gap(px(8.));
+        let mut list = div().flex().flex_col().gap(px(12.));
         for (i, a) in accounts.iter().enumerate() {
             let (name, uuid, active) = (js::or_empty(a.get("name")), js::or_empty(a.get("uuid")), a.get("active") == Some(&Value::Bool(true)));
             let (u1, u2) = (uuid.clone(), uuid.clone());
             let mut actions = div().flex().gap(px(8.));
             if !active {
-                actions = actions.child(chip(format!("account-switch-{i}").into(), "Switch", true).on_click(cx.listener(move |this, _, _, cx| this.account_action(false, u1.clone(), cx))));
+                actions = actions.child(chip(format!("account-switch-{i}").into(), "Switch", false).on_click(cx.listener(move |this, _, _, cx| this.account_action(false, u1.clone(), cx))));
             }
             actions = actions.child(crate::mods::btn(format!("account-remove-{i}").into(), "Remove", false, true).on_click(cx.listener(move |this, _, _, cx| this.account_action(true, u2.clone(), cx))));
             list = list.child(
@@ -1464,10 +1469,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     ] {
         let value = fps_on(key);
         let usable = key == "enabled" || boost;
-        let primary = value && (key == "enabled" || boost);
         fps_rows.push(row(
             row_copy(title, sub),
-            crate::ui::button(id, if value { "On" } else { "Off" }, if primary { Btn::Primary } else { Btn::Ghost }, !usable).debug_selector(move || id.to_string()).on_click(cx.listener(move |this, _, _, cx| {
+            onoff(id, value, !usable).on_click(cx.listener(move |this, _, _, cx| {
                 if usable {
                     this.set_fps_boost(key, !value, cx);
                 }
@@ -1488,7 +1492,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     );
 
     // Custom launch arguments
-    let mut launch = div().flex().flex_col().gap(px(12.)).min_w_0().border_1().border_color(line()).rounded(px(R_MD)).bg(bg_panel()).px(px(16.)).py(px(13.));
+    let mut launch = div().flex().flex_col().gap(px(12.)).min_w_0().rounded(px(R_MD)).bg(bg_panel()).px(px(18.)).py(px(16.));
     for (i, (_, label, _, help)) in LAUNCH_FIELDS.iter().enumerate() {
         launch = launch.child(
             div()
@@ -1574,8 +1578,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     )
     .child(rows(vec![row(
         row_copy("Show on Discord", dc_sub),
-        crate::ui::button("settings-discord", if dc_on { "On" } else { "Off" }, if dc_on { Btn::Primary } else { Btn::Ghost }, local_only)
-            .debug_selector(|| "settings-discord".into())
+        onoff("settings-discord", dc_on, local_only)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !local_only {
                     this.set_discord(!dc_on, cx)
@@ -1612,33 +1615,47 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             .child(stat_row("Content on profile", if profile.owned.is_empty() { enabled } else { owned_count }.to_string(), true)),
     );
 
+    let tab = shell.settings.tab;
+    let mut tabs = crate::ui::tab_bar().flex_wrap().flex_shrink().min_w_0();
+    for (t, key, name) in Tab::ALL {
+        tabs = tabs.child(crate::ui::tab(format!("settings-tab-{key}"), name, t == tab).on_click(cx.listener(move |this, _, _, cx| {
+            this.settings.tab = t;
+            this.content_scroll.set_offset(gpui::Point::default());
+            cx.notify();
+        })));
+    }
+    // Tests click controls all over the page, so there every tab is drawn at once.
+    let sections = [
+        (Tab::General, startup),
+        (Tab::General, shortcuts),
+        (Tab::General, privacy),
+        (Tab::General, discord),
+        (Tab::General, folder),
+        (Tab::Look, appearance),
+        (Tab::Crosshair, crosshair),
+        (Tab::Profiles, accounts_section),
+        (Tab::Profiles, profiles),
+        (Tab::Profiles, share),
+        (Tab::Profiles, details),
+        (Tab::Performance, fps_section),
+        (Tab::Performance, memory),
+        (Tab::Java, java_section),
+        (Tab::Java, launch),
+        (Tab::Recording, recording),
+    ];
     div()
         .id("settings-page")
         .debug_selector(|| "settings-page".into())
         .flex_none()
         .flex()
         .flex_col()
-        .gap(px(20.))
-        .max_w(px(860.))
+        .gap(px(26.))
+        .max_w(px(900.))
         .w_full()
         .min_w_0()
         .pb(px(16.))
-        .child(startup)
-        .child(shortcuts)
-        .child(privacy)
-        .child(appearance)
-        .child(crosshair)
-        .child(accounts_section)
-        .child(profiles)
-        .child(share)
-        .child(fps_section)
-        .child(memory)
-        .child(launch)
-        .child(java_section)
-        .child(recording)
-        .child(discord)
-        .child(folder)
-        .child(details)
+        .child(div().flex().child(tabs))
+        .children(sections.into_iter().filter(|(t, _)| *t == tab || cfg!(test)).map(|(_, s)| s))
 }
 
 impl Shell {

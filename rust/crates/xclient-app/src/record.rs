@@ -336,7 +336,7 @@ pub fn settings_card(shell: &mut Shell, cx: &mut Context<Shell>) -> gpui::Div {
     let mic = if r.mic.is_empty() { "No microphone".to_string() } else { r.mic.chars().take(40).collect() };
     let dir = recording::recordings_dir(&data::app_data().to_string_lossy()).unwrap_or_default();
     let shown_dir = if dir.is_empty() { "%APPDATA%\\.xclient\\recordings".to_string() } else { dir.clone() };
-    let sep = |d: gpui::Div| d.flex().flex_col().mt(px(12.)).pt(px(12.)).border_t_1().border_color(crate::theme::line_subtle());
+    let sep = |d: gpui::Div| d.flex().flex_col().mt(px(12.)).pt(px(12.)).border_t_1().border_color(crate::theme::line());
     let line = |copy: gpui::Div, ctl: gpui::Div| div().flex().items_center().justify_between().gap(px(16.)).child(copy.flex_1()).child(ctl);
     section("Recording", "Device options for capture. Start/Stop lives in the title bar (and in-game Mod Menu).").child(
         card()
@@ -362,8 +362,8 @@ pub fn settings_card(shell: &mut Shell, cx: &mut Context<Shell>) -> gpui::Div {
                             .gap(px(6.))
                             .cursor_pointer()
                             .text_size(rem(0.8))
-                            .child(div().size(px(14.)).rounded(px(3.)).border_1().border_color(crate::theme::line_strong()).when(inc, |d| d.bg(crate::theme::accent())))
                             .child("Use mic")
+                            .child(crate::ui::switch("rec-mic-switch", inc, false))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.rec.include_mic = !inc;
                                 ui_prefs::set_str("recIncludeMic", if inc { "no" } else { "yes" });

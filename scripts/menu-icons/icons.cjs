@@ -104,6 +104,19 @@ const I = {
   snaplook: '<path d="M1 4v6h6"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/><circle cx="12" cy="12" r="2"/>',
   low_health_warning: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8Z"/><path d="M12 9v4M12 16h.01"/>',
   no_hand_sway: '<path d="M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3"/><path d="M5 5l14 14"/>',
+  particle_editor: '<path d="M9 3l1.6 4.4L15 9l-4.4 1.6L9 15l-1.6-4.4L3 9l4.4-1.6Z"/><path d="M13 19h8M17 16v6"/><circle cx="18.5" cy="5.5" r="1.5"/><circle cx="5" cy="19" r="1.5"/>',
+  // ---- favorites / replays
+  star: '<path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.2-5.9 3.2 1.2-6.5L2.5 9.4l6.6-.9Z"/>',
+  star_on: '<path fill="#ffffff" d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.2-5.9 3.2 1.2-6.5L2.5 9.4l6.6-.9Z"/>',
+  replay_record: '<circle cx="12" cy="12" r="8" fill="#ffffff"/>',
+  replay_pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>',
+  replay_stop: '<rect x="5" y="5" width="14" height="14" rx="2" fill="#ffffff"/>',
+  replay_play: '<path d="M7 4.5v15l12-7.5Z" fill="#ffffff"/>',
+  replay_list: '<rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="M7 4v16M17 4v16M2.5 9.3H7M2.5 14.7H7M17 9.3h4.5M17 14.7h4.5"/>',
+  replay_back: '<path d="M12 5 4 12l8 7ZM20 5l-8 7 8 7Z" fill="#ffffff"/>',
+  replay_forward: '<path d="m12 5 8 7-8 7ZM4 5l8 7-8 7Z" fill="#ffffff"/>',
+  replay_edit: '<path d="M4 20h4L20 8l-4-4L4 16Z"/>',
+  replay_delete: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
   self_nametag: '<rect x="6" y="2" width="12" height="5" rx="1.5"/><circle cx="12" cy="12.5" r="3"/><path d="M6 22v-.5a4.5 4.5 0 0 1 4.5-4.5h3a4.5 4.5 0 0 1 4.5 4.5v.5"/>',
 };
 

@@ -22,33 +22,45 @@ const SECTIONS: [(&str, &str); 5] = [
     ),
     (
         "Settings",
-        "Appearance only changes the launcher: scale and accent, plus a 24-hour clock if you want it. Java, RAM, profiles, recording, and Discord sit on the same page. Changing a jar mod still needs a game restart. HUD toggles do not.",
+        "Appearance only changes the launcher: scale and accent, plus a 24-hour clock if you want it. Java, RAM, profiles and recording each have their own tab. Changing a jar mod still needs a game restart. HUD toggles do not.",
     ),
 ];
 
-/// .about-page: max 62ch, the head in the pixel font, small uppercase section labels.
+/// What each part of the app is for, two cards to a row.
 pub fn render() -> impl IntoElement {
     let update = crate::updater::message();
-    let mut page = div().flex().flex_col().gap(px(20.)).max_w(px(540.)).pb(px(20.)).child(
-        div()
+    let version = format!("Version {}{}", env!("XCLIENT_VERSION"), if update.is_empty() { String::new() } else { format!(" \u{b7} {update}") });
+    let card = || div().flex().flex_col().gap(px(8.)).p(px(18.)).rounded(px(R_MD)).bg(bg_panel());
+    let mut page = div().flex().flex_col().gap(px(12.)).max_w(px(900.)).pb(px(20.)).child(
+        card()
             .id("about-head")
             .debug_selector(|| "about-head".into())
-            .flex()
-            .flex_col()
-            .child(div().mb(px(6.)).font_family(crate::ui::DISPLAY).text_size(crate::ui::rem(1.55)).font_weight(FontWeight::BOLD).text_color(text()).child("X Client"))
-            .child(div().text_size(crate::ui::rem(0.94)).text_color(text_dim()).child("Launcher, HUD, skins and totems. Everything lives in %APPDATA%\\.xclient."))
-            // Only when the self-updater has something to say (the React page has no version line).
-            .when(!update.is_empty(), |d| d.child(div().mt(px(6.)).text_size(crate::ui::rem(0.8)).text_color(text_mute()).child(format!("Version {} · {update}", env!("XCLIENT_VERSION"))))),
+            .flex_row()
+            .items_center()
+            .gap(px(16.))
+            .child(crate::svgimg::brand_x(52.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(div().font_family(crate::ui::DISPLAY).text_size(crate::ui::rem(1.4)).line_height(crate::ui::rem(1.6)).text_color(text()).child("X Client"))
+                    .child(div().text_size(crate::ui::rem(0.82)).text_color(text_mute()).child(version)),
+            ),
     );
-    for (title, body) in SECTIONS {
-        page = page.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(div().text_size(crate::ui::rem(0.72)).font_weight(FontWeight::SEMIBOLD).text_color(text_mute()).child(title.to_uppercase()))
-                .child(div().text_size(crate::ui::rem(0.94)).line_height(gpui::relative(1.55)).text_color(text()).child(body)),
-        );
+    for pair in SECTIONS.chunks(2) {
+        let mut row = div().flex().gap(px(12.));
+        for (title, body) in pair {
+            row = row.child(
+                card()
+                    .flex_1()
+                    .flex_basis(px(0.))
+                    .min_w_0()
+                    .child(div().text_size(crate::ui::rem(0.92)).font_weight(FontWeight::SEMIBOLD).text_color(text()).child(*title))
+                    .child(div().w_full().text_size(crate::ui::rem(0.84)).line_height(gpui::relative(1.5)).text_color(text_dim()).child(*body)),
+            );
+        }
+        page = page.child(row);
     }
     page
 }

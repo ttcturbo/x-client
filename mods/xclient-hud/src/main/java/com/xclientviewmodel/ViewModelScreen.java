@@ -318,7 +318,8 @@ public final class ViewModelScreen extends Screen {
         String id = ViewModelConfig.itemId(held);
         Supplier<ViewModelConfig.ItemAdjust> see = () -> h.get().peek(id);
         Supplier<ViewModelConfig.ItemAdjust> set = () -> h.get().edit(id);
-        rows.add(Row.header(title + " Item Only: " + held.getHoverName().getString()));
+        rows.add(Row.header(title + " Item Only: "
+                + (id.equals(ViewModelConfig.SWORDS) ? "All Swords" : held.getHoverName().getString())));
         rows.add(new Row("Item Scale", () -> slider(0.1F, 3, 0.01F, "%.2f", () -> see.get().scale, v -> set.get().scale = v),
                 () -> set.get().scale = 1));
         rows.add(new Row("Item Position X", () -> slider(-1, 1, 0.01F, "%.2f", () -> see.get().x, v -> set.get().x = v), () -> set.get().x = 0));

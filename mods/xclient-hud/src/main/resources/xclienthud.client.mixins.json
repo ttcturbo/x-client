@@ -32,6 +32,8 @@
     "NoWaterOverlayMixin",
     "ChatTimestampMixin",
     "ParticleLimiterMixin",
+    "ParticleEditorEngineMixin",
+    "ParticleEditorLevelMixin",
     "FlightSpeedMixin",
     "FreeLookCameraMixin",
     "NoFogMixin",

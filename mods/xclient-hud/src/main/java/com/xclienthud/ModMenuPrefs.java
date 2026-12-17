@@ -100,6 +100,20 @@ public final class ModMenuPrefs {
       touchModMenuMtime();
    }
 
+   /** Starred modules, saved as "a,b,c" in mod-menu.json. */
+   public static boolean isFavorite(String id) {
+      return ("," + strPref("favorite_modules", "") + ",").contains("," + id + ",");
+   }
+
+   public static void toggleFavorite(String id) {
+      java.util.LinkedHashSet<String> ids = new java.util.LinkedHashSet<>(java.util.Arrays.asList(strPref("favorite_modules", "").split(",")));
+      ids.remove("");
+      if (!ids.remove(id)) {
+         ids.add(id);
+      }
+      setStrPref("favorite_modules", String.join(",", ids));
+   }
+
    public static int intPref(String key, int fallback) {
       Integer v = INTS.get(key);
       return v != null ? v : fallback;
@@ -745,6 +759,8 @@ public final class ModMenuPrefs {
          "hide_titles",
          "chat_timestamps",
          "particle_limiter",
+         "particle_editor",
+         "replay",
          "cps",
          "pot_counter",
          "inventory",

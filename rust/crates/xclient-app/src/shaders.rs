@@ -374,7 +374,7 @@ fn pack_icon(dir: &str, name: &str) -> Option<std::path::PathBuf> {
 
 /// `.shaders-grid`: `repeat(auto-fill, minmax(200px, 1fr))`, gap 12 → (columns, card width).
 fn grid_cols(shell: &Shell) -> (usize, f32) {
-    let inner = shell.viewport.0 / ui_scale() - SIDEBAR_W - 45.0;
+    let inner = shell.viewport.0 / ui_scale() - SIDEBAR_W - 41.0;
     let cols = (((inner + 12.0) / 212.0).floor() as usize).max(1);
     (cols, ((inner - 12.0 * (cols as f32 - 1.0)) / cols as f32).floor())
 }
@@ -408,20 +408,22 @@ fn card(id: String, w: f32, active: bool) -> gpui::Stateful<gpui::Div> {
         .rounded(px(R_MD))
         .bg(bg_panel())
         .border_1()
-        .border_color(if active { accent() } else { line() })
+        .border_color(if active { accent() } else { gpui::transparent_black().into() })
 }
 
 /// `.shaders-thumb`: 16:9, the picture or a big pixel-font letter on the accent glow.
 fn thumb(w: f32, letter: &str, off: bool, badge: bool, pic: Option<std::path::PathBuf>) -> impl IntoElement {
-    let base = div().relative().w_full().h(px((w * 9.0 / 16.0).floor())).flex_none().flex().items_center().justify_center().overflow_hidden();
+    // Pictures and fills round their own top corners: a card can't clip them to its shape.
+    let top = px(R_MD - 1.);
+    let base = div().relative().w_full().h(px((w * 9.0 / 16.0).floor())).flex_none().flex().items_center().justify_center().overflow_hidden().rounded_t(top);
     let base = if off {
         base.bg(bg_void())
     } else {
         base.bg(gpui::linear_gradient(160., gpui::linear_color_stop(bg_elevated(), 0.), gpui::linear_color_stop(bg_void(), 0.75)))
-            .child(div().absolute().inset_0().bg(gpui::linear_gradient(150., gpui::linear_color_stop(accent_a(0.22), 0.), gpui::linear_color_stop(accent_a(0.0), 0.55))))
+            .child(div().absolute().inset_0().rounded_t(top).bg(gpui::linear_gradient(150., gpui::linear_color_stop(accent_a(0.22), 0.), gpui::linear_color_stop(accent_a(0.0), 0.55))))
     };
     base.child(match pic {
-        Some(p) => gpui::img(p).absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Cover).into_any_element(),
+        Some(p) => gpui::img(p).absolute().inset_0().size_full().rounded_t(top).object_fit(gpui::ObjectFit::Cover).into_any_element(),
         None => div()
             .relative()
             .font_family(crate::ui::DISPLAY)
@@ -431,7 +433,7 @@ fn thumb(w: f32, letter: &str, off: bool, badge: bool, pic: Option<std::path::Pa
             .child(letter.to_string())
             .into_any_element(),
     })
-    .when(badge, |d| d.child(div().absolute().top(px(8.)).left(px(8.)).px(px(8.)).py(px(2.)).rounded(px(R_SM)).bg(accent()).text_color(on_accent()).text_size(crate::ui::rem(0.7)).font_weight(FontWeight::BOLD).child("Active")))
+    .when(badge, |d| d.child(div().absolute().top(px(8.)).left(px(8.)).px(px(8.)).py(px(2.)).rounded(px(R_XS)).bg(accent()).text_color(on_accent()).text_size(crate::ui::rem(0.7)).font_weight(FontWeight::BOLD).child("Active")))
 }
 
 /// `.shaders-meta`.
@@ -440,11 +442,11 @@ fn meta(w: f32, title: String, sub: String) -> impl IntoElement {
         .flex()
         .flex_col()
         .gap(px(2.))
-        .px(px(10.))
-        .pt(px(9.))
-        .pb(px(6.))
+        .px(px(12.))
+        .pt(px(10.))
+        .pb(px(8.))
         .min_w_0()
-        .child(div().w(px(w - 22.)).text_size(crate::ui::rem(0.88)).font_weight(FontWeight::SEMIBOLD).text_color(text()).truncate().child(title))
+        .child(div().w(px(w - 26.)).text_size(crate::ui::rem(0.88)).font_weight(FontWeight::SEMIBOLD).text_color(text()).truncate().child(title))
         .child(div().text_size(crate::ui::rem(0.75)).text_color(text_mute()).child(sub))
 }
 
@@ -459,39 +461,17 @@ pub(crate) fn heading(label: impl Into<SharedString>, count: Option<usize>) -> i
         .font_weight(FontWeight::BOLD)
         .text_color(text())
         .child(label.into())
-        .children(count.map(|n| div().px(px(8.)).py(px(1.)).rounded(px(R_SM)).bg(accent_soft()).text_color(accent_bright()).font_family(crate::ui::BODY).text_size(crate::ui::rem(0.72)).font_weight(FontWeight::SEMIBOLD).child(n.to_string())))
+        .children(count.map(|n| div().px(px(8.)).py(px(1.)).rounded(px(R_XS)).bg(rgba(0xffffff12)).text_color(text_dim()).font_family(crate::ui::BODY).text_size(crate::ui::rem(0.72)).font_weight(FontWeight::SEMIBOLD).child(n.to_string())))
 }
 
-/// .shots-head: the page note and folder on the left, its buttons on the right.
-pub(crate) fn page_head(text: &'static str, dir: &str, actions: gpui::Div) -> gpui::Div {
+/// The page note on the left, its buttons on the right.
+pub(crate) fn page_head(text: &'static str, actions: gpui::Div) -> gpui::Div {
     div()
         .flex()
-        .flex_wrap()
-        .items_end()
+        .items_center()
         .justify_between()
         .gap(px(16.))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .items_start()
-                .child(div().max_w(px(430.)).text_size(crate::ui::rem(0.88)).line_height(relative(1.45)).text_color(text_mute()).child(text))
-                .children((!dir.is_empty()).then(|| {
-                    div()
-                        .mt(px(8.))
-                        .px(px(9.))
-                        .py(px(3.))
-                        .rounded(px(R_XS))
-                        .border_1()
-                        .border_color(line())
-                        .bg(bg_panel())
-                        .font_family("Consolas")
-                        .text_size(crate::ui::rem(0.75))
-                        .text_color(text_dim())
-                        .whitespace_nowrap()
-                        .child(dir.to_string())
-                })),
-        )
+        .child(div().flex_1().min_w_0().max_w(px(560.)).text_size(crate::ui::rem(0.85)).line_height(relative(1.45)).text_color(text_mute()).child(text))
         .child(actions)
 }
 
@@ -529,11 +509,11 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     }
     actions = actions
         .child(btn("open-shaders-folder".into(), "Open folder", false, false).on_click(cx.listener(move |this, _, _, _| open_folder(&this.shaders.dir.clone()))))
-        .child(btn("add-shaders".into(), "Add packs", true, false).on_click(cx.listener(|this, _, _, cx| this.add_shader_packs(cx))));
+        .child(btn("add-shaders".into(), "Add files", !fabric || st.iris.is_some(), false).on_click(cx.listener(|this, _, _, cx| this.add_shader_packs(cx))));
 
-    let mut page = div().flex().flex_col().gap(px(20.)).pr(px(4.)).child(page_head("Pick a shader pack and it loads the next time you launch. Shaders run on Iris: press Install Iris once and every pack works. Add .zip packs with Add packs.", &st.dir, actions));
+    let mut page = div().flex().flex_col().gap(px(20.)).child(page_head("Pick a pack and it loads the next time you launch. Shaders need Iris, so install that once first.", actions));
 
-    let banner = |t: String| div().px(px(14.)).py(px(10.)).rounded(px(R_SM)).bg(accent_soft()).border_1().border_color(line_accent()).text_size(crate::ui::rem(0.85)).text_color(text_dim()).child(t);
+    let banner = |t: String| div().px(px(14.)).py(px(10.)).rounded(px(R_SM)).bg(accent_soft()).text_size(crate::ui::rem(0.85)).text_color(text_dim()).child(t);
     if !fabric {
         page = page.child(banner(format!(
             "Shaders run through Iris, which needs a Fabric profile. This profile uses {} on {}, so packs won't load until you switch it to Fabric.",
@@ -552,7 +532,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let off = st.active.is_none();
     let mut cards: Vec<gpui::AnyElement> = vec![card("shader-off".into(), card_w, off)
         .cursor_pointer()
-        .hover(|s| s.border_color(if off { accent() } else { line_accent() }).bg(bg_elevated()))
+        .hover(|s| s.bg(bg_elevated()))
         .on_click(cx.listener(|this, _, _, cx| this.select_shader(None, cx)))
         .child(thumb(card_w, "Off", true, false, None))
         .child(meta(card_w, "No shaders".into(), "Vanilla lighting".into()))
@@ -565,7 +545,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         cards.push(
             card(format!("pack-{n}"), card_w, active)
                 .cursor_pointer()
-                .hover(|s| s.border_color(if active { accent() } else { line_accent() }).bg(bg_elevated()))
+                .hover(|s| s.bg(bg_elevated()))
                 .on_click(cx.listener(move |this, _, _, cx| this.select_shader(Some(pick.clone()), cx)))
                 .child(thumb(card_w, &letter, false, active, pack_icon(&st.dir, &pack.name)))
                 .child(meta(card_w, pretty_name(&pack.name), format_size(pack.size)))
@@ -581,8 +561,6 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                         .items_center()
                         .justify_center()
                         .rounded(px(R_XS))
-                        .border_1()
-                        .border_color(line())
                         .bg(rgba(0x08080ac2))
                         .cursor_pointer()
                         .opacity(0.)
@@ -609,12 +587,9 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .px(px(20.))
                 .py(px(28.))
                 .rounded(px(R_MD))
-                .border_1()
-                .border_dashed()
-                .border_color(line_strong())
                 .bg(bg_panel())
                 .child(div().text_size(crate::ui::rem(0.9)).font_weight(FontWeight::SEMIBOLD).text_color(text()).child("No shader packs yet"))
-                .child(div().text_size(crate::ui::rem(0.82)).text_color(text_dim()).child("Download one below, or add a .zip with Add packs.")),
+                .child(div().text_size(crate::ui::rem(0.82)).text_color(text_dim()).child("Download one below, or add a .zip with Add files.")),
         );
     }
     page = page.child(installed);
@@ -626,7 +601,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .gap(px(10.))
         .child(div().flex().items_center().justify_between().gap(px(12.)).child(heading("Get shaders", None)).child(div().w(px(280.)).flex().flex_col().child(st.search.clone())));
     if !st.search_error.is_empty() {
-        get = get.child(div().px(px(20.)).py(px(20.)).rounded(px(R_MD)).border_1().border_dashed().border_color(line_strong()).bg(bg_panel()).text_center().text_size(crate::ui::rem(0.85)).text_color(text_dim()).child(st.search_error.clone()));
+        get = get.child(div().px(px(20.)).py(px(20.)).rounded(px(R_MD)).bg(bg_panel()).text_center().text_size(crate::ui::rem(0.85)).text_color(text_dim()).child(st.search_error.clone()));
     }
     let mut hit_cards: Vec<gpui::AnyElement> = vec![];
     for (n, hit) in st.hits.iter().enumerate() {
@@ -637,13 +612,13 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             card(format!("hit-{n}"), card_w, false)
                 .child(thumb(card_w, &hit.title.chars().next().map(|c| c.to_string()).unwrap_or_default(), false, false, pic))
                 .child(meta(card_w, hit.title.clone(), format!("{}{} downloads", if hit.author.is_empty() { String::new() } else { format!("{} \u{b7} ", hit.author) }, format_downloads(hit.downloads))))
-                .child(div().px(px(10.)).h(crate::ui::rem(0.79 * 1.38 * 2.0)).overflow_hidden().text_size(crate::ui::rem(0.79)).line_height(relative(1.38)).text_color(text_dim()).child(hit.description.clone()))
+                .child(div().px(px(12.)).h(crate::ui::rem(0.79 * 1.38 * 2.0)).overflow_hidden().text_size(crate::ui::rem(0.79)).line_height(relative(1.38)).text_color(text_dim()).child(hit.description.clone()))
                 .child(div().flex_grow())
                 .child(
                     div()
                         .flex()
                         .gap(px(6.))
-                        .p(px(10.))
+                        .p(px(12.))
                         .child(btn(format!("dl-{n}").into(), "Download", false, false).flex_1().when(working, |d| d.opacity(0.42)).on_click(cx.listener(move |this, _, _, cx| {
                             if this.shaders.busy.is_none() {
                                 this.download_shader(h1.clone(), false, cx)

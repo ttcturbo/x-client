@@ -180,50 +180,16 @@ impl Shell {
     }
 }
 
-fn check(id: &'static str, label: &'static str, on: bool, cx: &mut Context<Shell>, f: impl Fn(&mut Shell, bool) + 'static) -> impl IntoElement {
-    div()
-        .id(id)
-        .debug_selector(move || id.into())
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .text_size(px(12.))
-        .text_color(text_dim())
-        .cursor_pointer()
-        .child(
-            div()
-                .size(px(14.))
-                .rounded(px(3.))
-                .border_1()
-                .border_color(if on { accent() } else { line_strong() })
-                .when(on, |d| d.bg(accent()))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(10.))
-                .text_color(on_accent())
-                .when(on, |d| d.child("\u{2713}")),
-        )
-        .child(label)
-        .on_click(cx.listener(move |this, _, _, cx| {
-            f(this, !on);
-            cx.notify();
-        }))
+/// Picking the open filter again goes back to everything.
+fn filter_tab(id: &'static str, label: &'static str, f: Filter, now: Filter, cx: &mut Context<Shell>) -> impl IntoElement {
+    crate::ui::tab(id, label, f == now).on_click(cx.listener(move |this, _, _, cx| {
+        this.logs.set_filter(if f == now { Filter::All } else { f });
+        cx.notify();
+    }))
 }
 
 fn button(id: &'static str, label: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .debug_selector(move || id.into())
-        .px(px(12.))
-        .py(px(5.))
-        .rounded(px(6.))
-        .border_1()
-        .border_color(line())
-        .text_size(px(12.))
-        .cursor_pointer()
-        .hover(|s| s.bg(bg_hover()))
-        .child(label.into())
+    crate::ui::button(id, label, crate::ui::Btn::Ghost, false).debug_selector(move || id.into())
 }
 
 pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
@@ -249,15 +215,12 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     if shown.len() < filtered.len() {
         meta.push_str(&format!(" \u{b7} showing last {MAX_RENDER_LINES}"));
     }
-    if let Some(p) = crate::applog::path() {
-        meta.push_str(&format!(" \u{b7} launcher log: {}", p.display()));
-    }
     let (live, on) = if shell.game_running {
-        ("LIVE", true)
+        ("Running", true)
     } else if st.crashed {
-        ("CRASHED", false)
+        ("Crashed", false)
     } else {
-        ("IDLE", false)
+        ("Not running", false)
     };
     // .logs-live (.on: green with a dot; .crash: red text)
     let badge = div()
@@ -267,12 +230,11 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .gap(px(6.))
         .px(px(10.))
         .py(px(3.))
-        .rounded(px(R_SM))
-        .border_1()
-        .text_size(crate::ui::rem(0.68))
+        .rounded(px(R_XS))
+        .text_size(crate::ui::rem(0.72))
         .font_weight(FontWeight::SEMIBOLD)
-        .when(on, |d| d.border_color(alpha(success(), 0.38)).bg(alpha(success(), 0.14)).text_color(success()).child(div().size(px(6.)).rounded_full().bg(success())))
-        .when(!on, |d| d.border_color(line()).bg(bg_panel()).text_color(if st.crashed { gpui::rgb(0xfca5a5) } else { text_mute() }))
+        .when(on, |d| d.bg(alpha(success(), 0.14)).text_color(success()).child(div().size(px(6.)).rounded_full().bg(success())))
+        .when(!on, |d| d.bg(bg_panel()).text_color(if st.crashed { gpui::rgb(0xfca5a5) } else { text_mute() }))
         .child(live);
 
     let mut page = div().size_full().flex().flex_col().gap(px(10.));
@@ -288,10 +250,8 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .justify_between()
                 .gap(px(12.))
                 .p(px(12.))
-                .rounded(px(8.))
+                .rounded(px(R_MD))
                 .bg(gpui::rgba(0xef44441f))
-                .border_1()
-                .border_color(danger())
                 .child(
                     div()
                         .flex()
@@ -326,7 +286,10 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .text_size(px(12.))
                     .text_color(text_mute())
                     .child(badge)
-                    .child(div().truncate().child(meta)),
+                    .child(div().id("logs-meta").truncate().child(meta).tooltip(|_, cx| {
+                        let file = crate::applog::path().map_or(String::new(), |p| format!("Launcher log: {}", p.display()));
+                        cx.new(|_| crate::ui::Tip(file.into())).into()
+                    })),
             )
             .child(
                 div()
@@ -334,13 +297,18 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .flex_none()
                     .items_center()
                     .gap(px(12.))
-                    .child(check("filter-kills", "Kill logs", filter == Filter::Kills, cx, |s, on| {
-                        s.logs.set_filter(if on { Filter::Kills } else { Filter::All })
-                    }))
-                    .child(check("filter-errors", "Errors only", filter == Filter::Errors, cx, |s, on| {
-                        s.logs.set_filter(if on { Filter::Errors } else { Filter::All })
-                    }))
-                    .child(check("auto-scroll", "Auto-scroll", st.auto_scroll, cx, |s, on| s.logs.auto_scroll = on))
+                    .child(
+                        crate::ui::tab_bar()
+                            .child(filter_tab("filter-all", "All", Filter::All, filter, cx))
+                            .child(filter_tab("filter-errors", "Errors", Filter::Errors, filter, cx))
+                            .child(filter_tab("filter-kills", "Kills", Filter::Kills, filter, cx)),
+                    )
+                    .child(
+                        div().flex().items_center().gap(px(8.)).text_color(text_dim()).text_size(crate::ui::rem(0.8)).child("Auto-scroll").child(crate::ui::switch("auto-scroll", st.auto_scroll, false).on_click(cx.listener(|this, _, _, cx| {
+                            this.logs.auto_scroll = !this.logs.auto_scroll;
+                            cx.notify();
+                        }))),
+                    )
                     .child(button("copy-logs", if st.copied { "Copied" } else { "Copy" }).on_click(cx.listener(|this, _, _, cx| this.copy_logs(cx))))
                     .child(button("clear-logs", "Clear").on_click(cx.listener(|this, _, _, cx| this.clear_logs(cx)))),
             ),
@@ -355,7 +323,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     } else {
         None
     };
-    let console = div().flex_1().min_h_0().px(px(16.)).py(px(14.)).rounded(px(R_MD)).bg(bg_void()).border_1().border_color(line());
+    let console = div().flex_1().min_h_0().px(px(16.)).py(px(14.)).rounded(px(R_MD)).bg(bg_void());
     let console = match empty {
         Some(msg) => console.child(div().px(px(8.)).py(px(24.)).font_family("Consolas").text_size(crate::ui::rem(0.78)).text_color(text_mute()).child(msg)),
         None => console.child(
@@ -407,8 +375,8 @@ pub fn launch_overlay(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElemen
                 .flex()
                 .flex_col()
                 .gap(px(14.))
-                .rounded(px(12.))
-                .bg(bg_elevated())
+                .rounded(px(R_XL))
+                .bg(bg_panel())
                 .border_1()
                 .border_color(line_strong())
                 .child(div().text_size(px(40.)).font_weight(FontWeight::BLACK).text_color(accent()).child("X"))
@@ -427,9 +395,8 @@ pub fn launch_overlay(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElemen
                             .id("cancel-launch")
                             .px(px(12.))
                             .py(px(6.))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(line())
+                            .rounded(px(R_SM))
+                            .bg(gpui::rgba(0xffffff12))
                             .text_size(px(12.))
                             .cursor_pointer()
                             .hover(|s| s.bg(bg_hover()))

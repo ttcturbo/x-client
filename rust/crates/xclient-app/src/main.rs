@@ -34,6 +34,7 @@ mod shell;
 mod shots;
 mod taskbar;
 mod discord;
+mod home_theme;
 mod incompat;
 mod moddetail;
 mod overlay;

@@ -91,7 +91,7 @@ public abstract class HudMixin {
    private void xclienthud$overlays(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
       com.xclienthud.FrameStats.frame();
       ModMenuPrefs.tick();
-      if (!this.isHidden() && this.minecraft.player != null) {
+      if (!this.isHidden() && this.minecraft.player != null && !com.xclienthud.replay.Replay.drawHud(graphics, this.minecraft)) {
          CrosshairRenderer.draw(graphics);
          FpsRenderer.draw(graphics, this.getFont(), this.minecraft);
          KeystrokesRenderer.draw(graphics, this.getFont(), this.minecraft);

@@ -99,6 +99,7 @@ pub struct CatalogMod {
     pub downloads: f64,
     pub versions: Vec<String>,
     pub loaders: Vec<String>,
+    #[allow(dead_code)] // kept with the rest of what Modrinth sends
     pub client_side: String,
     /// Modrinth icon_url (empty: the initial is shown).
     pub icon_url: String,
@@ -462,47 +463,24 @@ async fn fetch(url: String) -> Result<(Vec<Value>, usize), String> {
     Ok((hits, js::to_number(v.get("total_hits")) as usize))
 }
 
-/// index.css `.chip` (+ `.chip.source-*.active`, `.chip-resourcepack`).
-fn chip(id: String, label: &str, active: bool, source: &str, resource_pack: bool, shrink: bool) -> gpui::Stateful<gpui::Div> {
+/// A category: plain text on a soft pill, filled when picked.
+fn chip(id: String, label: &str, active: bool) -> gpui::Stateful<gpui::Div> {
     let sel = id.clone();
-    // A shrunk flex item breaks at its min-content width: pack words no wider than the longest one.
-    let longest = if shrink { label.split(' ').map(|w| w.chars().count()).max().unwrap_or(0) } else { usize::MAX };
-    let mut lines: Vec<String> = vec![];
-    for w in label.split(' ') {
-        match lines.last_mut() {
-            Some(l) if l.chars().count() + 1 + w.chars().count() <= longest => {
-                l.push(' ');
-                l.push_str(w);
-            }
-            _ => lines.push(w.to_string()),
-        }
-    }
-    let (fill, ink) = match source {
-        _ if resource_pack => (rgb(0xd97706), rgb(0x1a1205)),
-        "modrinth" => (rgb(0x1aa35a), rgb(0x04140a)),
-        "curseforge" => (rgb(0xe85d04), rgb(0xffffff)),
-        "fabric" => (rgb(0xc4a484), rgb(0x1a120c)),
-        _ => (accent(), on_accent()),
-    };
     div()
         .id(SharedString::from(id))
         .debug_selector(move || sel.clone())
         .flex_none()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .px(px(12.))
-        .py(px(6.))
+        .px(px(11.))
+        .py(px(5.))
         .rounded(px(R_SM))
         .text_size(crate::ui::rem(0.78))
         .line_height(crate::ui::rem(1.1))
+        .font_weight(FontWeight::MEDIUM)
+        .whitespace_nowrap()
         .cursor_pointer()
-        .border_1()
-        .when(active, |d| d.bg(fill).border_color(gpui::transparent_black()).text_color(ink).font_weight(FontWeight::SEMIBOLD))
-        .when(!active && resource_pack, |d| d.bg(bg_panel()).border_color(rgba(0xfbbf2459)).text_color(rgb(0xfbbf24)).font_weight(FontWeight::MEDIUM))
-        .when(!active && !resource_pack, |d| d.bg(bg_panel()).border_color(line()).text_color(text_dim()).font_weight(FontWeight::MEDIUM).hover(|s| s.border_color(line_strong()).bg(bg_elevated()).text_color(text())))
-        .children(lines.into_iter().map(|l| div().whitespace_nowrap().child(l)))
+        .when(active, |d| d.bg(accent()).text_color(on_accent()).font_weight(FontWeight::SEMIBOLD))
+        .when(!active, |d| d.bg(bg_panel()).text_color(text_dim()).hover(|s| s.bg(bg_hover()).text_color(text())))
+        .child(label.to_string())
 }
 
 /// `.mod-grid`'s `repeat(auto-fill, minmax(280px, 1fr))` with a 12px gap: (columns, card width).
@@ -546,28 +524,28 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let b = &shell.browse;
     let rp = b.browsing_resource_packs();
 
-    let mut sources = div().flex().flex_wrap().gap(px(6.)).mb(px(14.));
+    let mut sources = crate::ui::tab_bar();
     for s in Source::ALL {
-        sources = sources.child(chip(format!("source-{}", s.key()), s.label(), b.source == s, s.key(), false, false).on_click(cx.listener(move |this, _, _, cx| {
+        sources = sources.child(crate::ui::tab(format!("source-{}", s.key()), s.label(), b.source == s).on_click(cx.listener(move |this, _, _, cx| {
             this.browse.source = s;
             this.browse.category = None;
             cx.notify();
         })));
     }
-    let mut cats = div().id("cat-scroll").flex().gap(px(6.)).pb(px(10.)).mb(px(14.)).overflow_x_scroll();
-    cats = cats.child(chip("cat-all".into(), "All categories", b.category.is_none(), "", false, true).on_click(cx.listener(|this, _, _, cx| {
+    let mut cats = div().flex().flex_wrap().gap(px(6.)).mb(px(18.));
+    cats = cats.child(chip("cat-all".into(), "All", b.category.is_none()).on_click(cx.listener(|this, _, _, cx| {
         this.browse.category = None;
         cx.notify();
     })));
     for c in b.visible_categories() {
         let id = c.id;
-        cats = cats.child(chip(format!("cat-{id}"), c.label, b.category == Some(id), c.source, c.resource_pack, true).on_click(cx.listener(move |this, _, _, cx| {
+        cats = cats.child(chip(format!("cat-{id}"), c.label, b.category == Some(id)).on_click(cx.listener(move |this, _, _, cx| {
             this.browse.category = Some(id);
             cx.notify();
         })));
     }
 
-    let mut page = div().flex().flex_col().child(sources).child(cats);
+    let mut page = div().flex().flex_col().child(div().flex().mb(px(12.)).child(sources)).child(cats);
     if !rp {
         for (id, title, re, desc) in OPTIMIZERS {
             if !regex::Regex::new(re).map(|r| r.is_match(&query)).unwrap_or(false) {
@@ -581,10 +559,8 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .gap(px(12.))
                     .p(px(12.))
                     .mb(px(14.))
-                    .rounded(px(10.))
+                    .rounded(px(R_MD))
                     .bg(accent_soft())
-                    .border_1()
-                    .border_color(accent())
                     .child(
                         div()
                             .flex_1()
@@ -619,14 +595,14 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             "No client mods match this version / loader / category. Try another MC version or source. Resource packs are under the Resource Packs category."
         }));
     }
-    let item_label = if rp { "resource packs" } else { "client-sided mods" };
+    let item_label = if rp { "resource packs" } else { "mods" };
     page = page.child(div().mb(px(12.)).child(note(format!(
-        "Showing {} of {} {item_label} \u{b7} {}{}{}",
+        "{} of {} {item_label} for {}{}{}",
         mods.len(),
         b.total.max(mods.len()),
         p.mc_version,
-        if rp { String::new() } else { format!(" \u{b7} {}", p.loader) },
-        if rp { " \u{b7} Resource Packs category only" } else { "" }
+        if rp { String::new() } else { format!(" on {}", crate::shell::capitalize(&p.loader)) },
+        if rp { "" } else { "" }
     ))));
 
     // ModCard.tsx: icon + title / 2-line description, tags, then downloads and Install.
@@ -637,19 +613,12 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         let working = b.installing.contains(&m.id);
         let initial = m.title.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
         let (inst, uninst_id, info_mod) = (m.clone(), m.id.clone(), m.clone());
-        let mut tags = div().flex().flex_wrap().content_start().gap(px(5.)).h(px(48.)).overflow_hidden().flex_none().child(tag(&m.source, &m.source));
-        tags = tags.child(tag(&if m.kind == "resourcepack" { "resource pack".to_string() } else { format!("client \u{b7} {}", m.client_side) }, ""));
-        for l in m.loaders.iter().take(2) {
-            tags = tags.child(tag(l, ""));
-        }
         let icon = match icons.get(&m.icon_url).cloned().flatten() {
-            Some(p) => div().size(px(48.)).flex_none().rounded(px(R_SM)).overflow_hidden().border_1().border_color(line()).bg(bg_elevated()).child(img(p).size_full().object_fit(ObjectFit::Cover)),
+            Some(p) => div().size(px(48.)).flex_none().child(img(p).size_full().rounded(px(R_SM)).object_fit(ObjectFit::Cover)),
             None => div()
                 .size(px(48.))
                 .flex_none()
                 .rounded(px(R_SM))
-                .border_1()
-                .border_color(line_accent())
                 .bg(accent_a(0.10))
                 .flex()
                 .items_center()
@@ -666,19 +635,17 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .debug_selector(move || format!("mod-info-{n}"))
                 .group("mod-card")
                 .w(px(card_w))
-                .min_h(px(168.))
+                .min_h(px(146.))
                 .flex_none()
                 .flex()
                 .flex_col()
-                .gap(px(10.))
-                .p(px(15.))
+                .justify_between()
+                .gap(px(14.))
+                .p(px(16.))
                 .rounded(px(R_MD))
                 .bg(bg_panel())
-                .border_1()
-                .border_color(line())
-                .overflow_hidden()
                 .cursor_pointer()
-                .hover(|s| s.bg(bg_elevated()).border_color(accent_a(0.4)))
+                .hover(|s| s.bg(bg_elevated()))
                 .on_click(cx.listener(move |this, _, _, cx| this.open_detail(info_mod.clone(), cx)))
                 .child(
                     div().flex().gap(px(12.)).flex_none().child(icon).child(
@@ -692,25 +659,21 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                             .child(div().text_size(crate::ui::rem(0.78)).line_height(relative(1.42)).h(crate::ui::rem(0.78 * 1.42 * 2.0)).overflow_hidden().text_color(text_dim()).child(m.description.clone())),
                     ),
                 )
-                .child(tags)
                 .child(
                     div()
-                        .pt(px(10.))
-                        .border_t_1()
-                        .border_color(line_subtle())
                         .flex()
                         .flex_none()
                         .items_center()
                         .justify_between()
                         .gap(px(8.))
-                        .child(div().min_w_0().text_size(crate::ui::rem(0.72)).text_color(text_mute()).truncate().child(format!("{} downloads", format_downloads(m.downloads))))
+                        .child(div().flex().items_center().min_w_0().gap(px(8.)).child(tag(&m.source, &m.source)).child(div().text_size(crate::ui::rem(0.74)).text_color(text_mute()).whitespace_nowrap().child(format!("{} downloads", format_downloads(m.downloads)))))
                         .child(if is_installed {
                             div()
                                 .id(SharedString::from(format!("uninstall-{n}")))
                                 .debug_selector(move || format!("uninstall-{n}"))
                                 .flex_none()
                                 .px(px(14.))
-                                .py(px(6.))
+                                .py(px(7.))
                                 .rounded(px(R_SM))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_size(crate::ui::rem(0.8))
@@ -719,10 +682,8 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                                 .cursor_pointer()
                                 .bg(alpha(success(), 0.14))
                                 .text_color(success())
-                                .border_1()
-                                .border_color(alpha(success(), 0.34))
                                 .hover(|s| s.bg(alpha(success(), 0.22)))
-                                .child("Installed \u{2713}")
+                                .child("Installed")
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.stop_propagation();
                                     this.remove_mod(&uninst_id, cx)
@@ -770,27 +731,34 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
 
 /// `.tag` (+ `.tag.mr` / `.cf` / `.fb` / `.local` by source).
 pub(crate) fn tag(text: &str, source: &str) -> impl IntoElement {
-    let (bg, ink, border) = match source {
-        "modrinth" => (rgba(0x1bd96a1c), rgb(0x4ade80), rgba(0x1bd96a38)),
-        "curseforge" => (rgba(0xf164361f), rgb(0xfb923c), rgba(0xf164363d)),
-        "fabric" => (rgba(0xdbb69b1c), rgb(0xe8d0bc), rgba(0xdbb69b38)),
-        "local" => (accent_soft(), accent_bright(), line_accent()),
-        _ => (rgba(0xffffff0e), text_dim(), line_subtle()),
+    let (bg, ink) = match source {
+        "modrinth" => (rgba(0x1bd96a1c), rgb(0x4ade80)),
+        "curseforge" => (rgba(0xf164361f), rgb(0xfb923c)),
+        "fabric" => (rgba(0xdbb69b1c), rgb(0xe8d0bc)),
+        _ => (rgba(0xffffff12), text_dim()),
     };
     div()
         .flex_none()
         .px(px(7.))
         .py(px(3.))
         .rounded(px(R_XS))
-        .border_1()
-        .border_color(border)
         .bg(bg)
-        .text_size(crate::ui::rem(0.74))
+        .text_size(crate::ui::rem(0.7))
         .line_height(relative(1.0))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(ink)
         .whitespace_nowrap()
-        .child(text.to_string())
+        .child(source_name(text))
+}
+
+/// How a source is written on its tag.
+fn source_name(s: &str) -> String {
+    match s {
+        "modrinth" => "Modrinth".into(),
+        "curseforge" => "CurseForge".into(),
+        "local" => "Your file".into(),
+        s => crate::shell::capitalize(s),
+    }
 }
 
 #[cfg(test)]

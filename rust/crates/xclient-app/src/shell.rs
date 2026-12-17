@@ -59,6 +59,8 @@ pub struct Shell {
     /// The open picker or overflow menu (SelectMenu / NavOverflowMenu).
     pub(crate) open_menu: Option<crate::chrome::Menu>,
     pub(crate) mc_search: gpui::Entity<crate::input::TextInput>,
+    /// The open tab of the Minecraft menu: releases, snapshots, old versions.
+    pub(crate) mc_tab: usize,
     pub(crate) versions_loading: bool,
     pub(crate) version_switch: Option<crate::chrome::VersionSwitch>,
     pub(crate) live: gpui::Entity<crate::chrome::LiveStrip>,
@@ -120,6 +122,7 @@ impl Shell {
             status: "Ready".into(),
             open_menu: None,
             mc_search: cx.new(|cx| crate::input::TextInput::new("Search versions…", cx)),
+            mc_tab: 0,
             versions_loading: false,
             version_switch: None,
             live: crate::chrome::live_strip(cx),

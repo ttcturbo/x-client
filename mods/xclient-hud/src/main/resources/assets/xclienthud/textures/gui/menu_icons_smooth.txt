@@ -90,4 +90,16 @@ toggle_sneak
 snaplook
 low_health_warning
 no_hand_sway
+particle_editor
+star
+star_on
+replay_record
+replay_pause
+replay_stop
+replay_play
+replay_list
+replay_back
+replay_forward
+replay_edit
+replay_delete
 self_nametag

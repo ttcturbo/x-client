@@ -24,8 +24,9 @@ public final class ViewModelConfig {
         public float x, y, z;
         public float pitch, yaw, roll;
         /**
-         * Item-only settings, one set per item (keyed by item id like "minecraft:diamond_sword"). They move just that
-         * item: the fist stays where it is, and every other item is left alone.
+         * Item-only settings, one set per item (keyed by item id like "minecraft:end_crystal"); all swords share one
+         * set under {@link #SWORDS}. They move just that item: the fist stays where it is, and every other item is
+         * left alone.
          */
         public java.util.Map<String, ItemAdjust> items = new java.util.LinkedHashMap<>();
 
@@ -55,6 +56,15 @@ public final class ViewModelConfig {
         void prune() {
             if (items == null) items = new java.util.LinkedHashMap<>();
             items.values().removeIf(a -> a == null || a.isDefault());
+            // settings saved back when each sword had its own: the last one set up becomes the one for all swords
+            ItemAdjust sword = null;
+            for (java.util.Map.Entry<String, ItemAdjust> e : items.entrySet()) {
+                if (isSword(e.getKey())) sword = e.getValue();
+            }
+            if (sword != null) {
+                items.keySet().removeIf(ViewModelConfig::isSword);
+                items.putIfAbsent(SWORDS, sword);
+            }
         }
     }
 
@@ -71,8 +81,17 @@ public final class ViewModelConfig {
         }
     }
 
+    /** The key all swords share, so setting up one sets up every sword. */
+    public static final String SWORDS = "#swords";
+
+    private static boolean isSword(String id) {
+        return id.endsWith("_sword");
+    }
+
+    /** The key this item's settings are saved under: its item id, or {@link #SWORDS} for any sword. */
     public static String itemId(net.minecraft.world.item.ItemStack stack) {
-        return String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()));
+        String id = String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()));
+        return isSword(id) ? SWORDS : id;
     }
 
     public Hand mainHand = new Hand();

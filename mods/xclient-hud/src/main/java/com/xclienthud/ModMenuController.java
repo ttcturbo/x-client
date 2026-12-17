@@ -34,6 +34,9 @@ public final class ModMenuController {
 
    public static void open(Minecraft mc) {
       if (mc != null && mc.gui != null) {
+         if (com.xclienthud.replay.Replay.openControls(mc)) {
+            return;
+         }
          Screen current = mc.gui.screen();
          if (current instanceof ModMenuScreen) {
             closeToGame(mc);

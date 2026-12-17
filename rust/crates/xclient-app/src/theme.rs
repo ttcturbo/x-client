@@ -23,11 +23,12 @@ pub fn px(v: f32) -> Pixels {
     gpui::px(v * ui_scale())
 }
 
-/// handmade.css radii: --radius-xs 2, --radius-sm / --radius 3, --radius-md / -lg 4, --radius-xl 5.
-pub const R_XS: f32 = 2.;
-pub const R_SM: f32 = 3.;
-pub const R_MD: f32 = 4.;
-pub const R_XL: f32 = 5.;
+/// Corners: XS for tags and small icon buttons, SM for controls and rows, MD for cards, XL for dialogs.
+/// (Home keeps its own, older set in home_theme.rs.)
+pub const R_XS: f32 = 6.;
+pub const R_SM: f32 = 8.;
+pub const R_MD: f32 = 12.;
+pub const R_XL: f32 = 14.;
 
 pub const SIDEBAR_W: f32 = 228.;
 pub const TITLEBAR_H: f32 = 36.;
@@ -42,22 +43,22 @@ pub fn bg_base() -> Rgba {
     rgb(0x101011)
 }
 pub fn bg_panel() -> Rgba {
-    rgb(0x141415)
+    rgb(0x17171a)
 }
 pub fn bg_elevated() -> Rgba {
-    rgb(0x1b1b1d)
+    rgb(0x202024)
 }
 pub fn bg_hover() -> Rgba {
-    rgb(0x242427)
+    rgb(0x2a2a2f)
 }
 pub fn line_subtle() -> Rgba {
-    rgb(0x1d1d20)
+    rgb(0x1e1e22)
 }
 pub fn line() -> Rgba {
-    rgb(0x27272b)
+    rgb(0x26262b)
 }
 pub fn line_strong() -> Rgba {
-    rgb(0x3a3a40)
+    rgb(0x3a3a41)
 }
 /// --accent-deep: the accent mixed 28% toward black (appearance.ts mixes for custom accents).
 pub fn accent_deep() -> Rgba {
@@ -121,7 +122,7 @@ pub fn text_dim() -> Rgba {
     rgb(0xa1a1aa)
 }
 pub fn text_mute() -> Rgba {
-    rgb(0x6c6c77)
+    rgb(0x80808c)
 }
 pub fn danger() -> Rgba {
     rgb(0xf43f5e)

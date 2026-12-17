@@ -232,7 +232,7 @@ pub fn modal(shell: &Shell, cx: &mut Context<Shell>) -> Option<impl IntoElement>
                     .gap(px(14.))
                     .w(px(520.))
                     .p(px(20.))
-                    .rounded(px(10.))
+                    .rounded(px(R_XL))
                     .bg(bg_panel())
                     .border_1()
                     .border_color(line())

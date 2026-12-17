@@ -475,9 +475,9 @@ fn url_label(t: impl Into<SharedString>) -> gpui::Div {
     div().text_size(rem(0.85)).text_color(text_dim()).child(t.into())
 }
 
-/// `.totems-page-card`: label on top, 20px 18px padding, max 720 (920 wide).
-fn page_card(title: &'static str, wide: bool) -> gpui::Div {
-    div().flex().flex_col().w_full().max_w(px(if wide { 920. } else { 720. })).py(px(20.)).px(px(18.)).rounded(px(R_XL)).border_1().border_color(line()).bg(bg_panel()).child(label(title).mb(px(14.)))
+/// A card with its title on top.
+fn page_card(title: &'static str) -> gpui::Div {
+    div().flex().flex_col().w_full().max_w(px(920.)).p(px(19.)).rounded(px(R_MD)).bg(bg_panel()).child(div().mb(px(14.)).font_family(DISPLAY).text_size(rem(1.0)).line_height(rem(1.25)).text_color(text()).child(title))
 }
 
 fn section(title: &'static str) -> gpui::Div {
@@ -490,7 +490,7 @@ fn hero(art: AnyElement, name: String, sub: String) -> gpui::Div {
         .flex()
         .items_center()
         .gap(px(14.))
-        .child(div().flex_none().size(px(88.)).rounded(px(R_MD)).border_1().border_color(line()).bg(bg_void()).flex().items_center().justify_center().overflow_hidden().child(art))
+        .child(div().flex_none().size(px(88.)).rounded(px(R_MD)).bg(bg_void()).flex().items_center().justify_center().child(art))
         .child(div().flex().flex_col().gap(px(4.)).min_w_0().flex_1().child(div().text_size(rem(1.0)).font_weight(FontWeight::BOLD).text_color(text()).child(name)).child(div().text_size(rem(0.8)).text_color(text_mute()).line_height(rem(1.12)).child(sub)))
 }
 
@@ -529,11 +529,11 @@ fn tile(id: String, active: bool, busy: bool) -> gpui::Stateful<gpui::Div> {
         .items_center()
         .rounded(px(R_SM))
         .border_1()
-        .border_color(if active { accent() } else { line() })
+        .border_color(if active { accent() } else { gpui::transparent_black().into() })
         .bg(if active { accent_soft() } else { bg_elevated() })
         .text_color(text())
         .when(busy, |d| d.opacity(0.55))
-        .when(!busy, |d| d.cursor_pointer().hover(|s| s.border_color(accent()).bg(accent_soft())))
+        .when(!busy, |d| d.cursor_pointer().hover(|s| s.bg(bg_hover())))
 }
 
 /// `.skins-sound-wave`: three rows of little bars.
@@ -575,7 +575,7 @@ fn totem_card(shell: &mut Shell, cx: &mut Context<Shell>) -> gpui::Div {
     if has_tex {
         actions = actions.child(button("totem-reset", "Remove", Btn::Danger, busy).debug_selector(|| "totem-reset".into()).on_click(cx.listener(|this, _, _, cx| this.reset_totem(cx))));
     }
-    let mut studio = div().flex().flex_col().gap(px(22.)).child(hero(art, if tex.is_empty() { "Vanilla totem".into() } else { tex.clone() }, sub)).child(section("Texture").child(actions));
+    let mut studio = div().flex().flex_col().gap(px(20.)).child(hero(art, if tex.is_empty() { "Vanilla totem".into() } else { tex.clone() }, sub)).child(section("Texture").child(actions));
     // From your resource packs
     let packs = shell.totems.packs.clone();
     if !packs.is_empty() {
@@ -597,7 +597,7 @@ fn totem_card(shell: &mut Shell, cx: &mut Context<Shell>) -> gpui::Div {
                     .into_any_element(),
             );
         }
-        studio = studio.child(section("From your resource packs").child(tiles(shell, 96., 8., 720., items)));
+        studio = studio.child(section("From your resource packs").child(tiles(shell, 96., 8., 920., items)));
     }
     // Pop sound
     let mut sounds = vec![
@@ -641,7 +641,7 @@ fn totem_card(shell: &mut Shell, cx: &mut Context<Shell>) -> gpui::Div {
             .when(!busy, |d| d.on_click(cx.listener(|this, _, _, cx| this.pick_one("Use as pop sound", |s, f, cx| s.totem_sound_file(f, None, cx), cx))))
             .into_any_element(),
     );
-    let mut pop = section("Pop sound").child(tiles(shell, 110., 8., 720., sounds));
+    let mut pop = section("Pop sound").child(tiles(shell, 110., 8., 920., sounds));
     if !sound_id.is_empty() {
         pop = pop.child(div().flex().child(button("sound-remove", "Remove", Btn::Danger, busy).on_click(cx.listener(|this, _, _, cx| this.totem_task(|| totem::clear_sound(&totem_paths(), true), cx)))));
     }
@@ -649,7 +649,7 @@ fn totem_card(shell: &mut Shell, cx: &mut Context<Shell>) -> gpui::Div {
         pop = pop.child(clip_editor(c, cx));
     }
     studio = studio.child(pop);
-    page_card("Totem", false).child(studio)
+    page_card("Totem").child(studio)
 }
 
 fn clip_editor(c: ClipPick, cx: &mut Context<Shell>) -> AnyElement {
@@ -739,8 +739,8 @@ fn clip_editor(c: ClipPick, cx: &mut Context<Shell>) -> AnyElement {
 
 fn video_card(shell: &Shell, cx: &mut Context<Shell>) -> gpui::Div {
     let note = shell.totems.video_note.clone();
-    page_card("Video HUD", true)
-        .child(div().text_size(rem(0.8)).text_color(text_dim()).line_height(rem(1.16)).child("Plays in a small window at the top right of your screen, on top of Minecraft. It clicks straight through, so it never gets in the way of gameplay. Open chat and hover it to pause, skip \u{b1}5 seconds, scrub, drag it anywhere, or resize it from the bottom corners. No relog needed."))
+    page_card("Video HUD")
+        .child(div().text_size(rem(0.82)).text_color(text_mute()).line_height(rem(1.2)).child("Plays a video in a small window over Minecraft without getting in the way. Open chat and hover it to pause, skip, move or resize it."))
         .child(
             div()
                 .mt(px(10.))
@@ -772,7 +772,7 @@ fn disc_art(id: &str, disc: &Value, size: f32) -> AnyElement {
 }
 
 fn discs_card(shell: &mut Shell, cx: &mut Context<Shell>) -> gpui::Div {
-    let card = page_card("Discs", true);
+    let card = page_card("Discs");
     let Some(d) = shell.totems.discs.clone() else {
         return card.child(div().text_size(rem(0.8)).text_color(text_mute()).child("Loading discs\u{2026}"));
     };
@@ -846,9 +846,9 @@ fn discs_card(shell: &mut Shell, cx: &mut Context<Shell>) -> gpui::Div {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .pt(px(8.))
+            .pt(px(20.))
             .border_t_1()
-            .border_color(line_subtle())
+            .border_color(line())
             .child(hero(disc_art(&id, sel, 64.), js::or_empty(sel.get("name")), sub))
             .child(
                 div()
@@ -904,15 +904,10 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .flex()
         .flex_col()
         .gap(px(18.))
-        .pr(px(4.))
         .pb(px(8.))
         .child(
             div()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(div().font_family(DISPLAY).text_size(rem(1.35)).text_color(text()).child("Totem/discs"))
-                .child(div().max_w(px(400.)).text_size(rem(0.88)).line_height(rem(1.27)).text_color(text_mute()).child("Replace the totem of undying and music disc songs in-game. Press F3+T if Minecraft is already open.")),
+                .text_size(rem(0.85)).line_height(rem(1.2)).text_color(text_mute()).child("Replace the totem of undying and music disc songs in-game. Press F3+T if Minecraft is already open."),
         )
         .child(totem_card(shell, cx))
         .child(video_card(shell, cx))

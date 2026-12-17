@@ -304,12 +304,12 @@ fn thumb(st: &ShotsState, name: &str, w: f32, h: f32, r: f32) -> gpui::AnyElemen
 
 /// .shots-section-label.
 fn section_label(text: &'static str) -> impl IntoElement {
-    div().text_size(crate::ui::rem(0.7)).font_weight(FontWeight::BOLD).text_color(text_mute()).child(text.to_uppercase())
+    crate::ui::small_label(text)
 }
 
 /// `repeat(auto-fill, minmax(min, 1fr))` across the content: (columns, cell width).
 fn cols(shell: &Shell, min: f32, gap: f32) -> (usize, f32) {
-    let inner = shell.viewport.0 / ui_scale() - SIDEBAR_W - 45.0;
+    let inner = shell.viewport.0 / ui_scale() - SIDEBAR_W - 41.0;
     let n = (((inner + gap) / (min + gap)).floor() as usize).max(1);
     (n, ((inner - gap * (n as f32 - 1.0)) / n as f32).floor())
 }
@@ -346,17 +346,20 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .gap(px(8.))
         .child(crate::shaders::count_note(plural(st.shots.len())))
         .child(btn("refresh-shots".into(), "Refresh", false, false).on_click(cx.listener(|this, _, _, cx| this.refresh_shots(cx))))
-        .child(btn("open-shots-folder".into(), "Open folder", true, false).on_click(cx.listener(|this, _, _, cx| this.open_shot_folder(cx))));
-    let mut page = div().flex().flex_col().gap(px(20.)).pr(px(4.)).child(crate::shaders::page_head("Press F2 in-game to take one. They save to your X Client screenshots folder and show up here right away.", &st.dir, actions));
+        .child(btn("open-shots-folder".into(), "Open folder", false, false).on_click(cx.listener(|this, _, _, cx| this.open_shot_folder(cx))));
+    let mut page = div().flex().flex_col().gap(px(20.)).child(crate::shaders::page_head("Press F2 in-game to take one and it shows up here right away.", actions));
     if !st.error.is_empty() {
         page = page.child(div().text_size(px(12.)).text_color(danger()).child(st.error.clone()));
     }
     if st.error.is_empty() && st.shots.is_empty() {
         return page.child(
             div()
-                .p(px(24.))
+                .py(px(56.))
+                .rounded(px(R_MD))
+                .bg(bg_panel())
                 .flex()
                 .flex_col()
+                .items_center()
                 .gap(px(4.))
                 .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child("No screenshots yet"))
                 .child(note("Launch Minecraft and press F2. New shots appear here automatically.")),
@@ -411,13 +414,12 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .flex_col()
                     .overflow_hidden()
                     .rounded(px(R_MD))
-                    .border_1()
-                    .border_color(line())
                     .bg(bg_panel())
                     .cursor_pointer()
-                    .hover(|s| s.border_color(line_accent()))
-                    .child(thumb(st, &shot.name, cw - 2., ((cw - 2.) * 9. / 16.).floor(), 0.))
-                    .child(div().flex().justify_between().px(px(10.)).py(px(8.)).text_size(crate::ui::rem(0.8)).text_color(text_dim()).child(local(shot.taken_at).format("%-I:%M %p").to_string()).child(div().text_color(text_mute()).child(format_size(shot.size))))
+                    .hover(|s| s.bg(bg_hover()))
+                    .p(px(6.))
+                    .child(thumb(st, &shot.name, cw - 12., ((cw - 12.) * 9. / 16.).floor(), R_SM))
+                    .child(div().flex().justify_between().px(px(6.)).pt(px(8.)).pb(px(4.)).text_size(crate::ui::rem(0.8)).text_color(text_dim()).child(local(shot.taken_at).format("%-I:%M %p").to_string()).child(div().text_color(text_mute()).child(format_size(shot.size))))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.shots.viewing = Some(pos);
                         window.focus(&this.shots.focus);
@@ -435,7 +437,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             page = page.child(section_label("Earlier"));
         }
         let (n_cols, fw) = cols(shell, 190., 14.);
-        let (cov_w, cov_h) = (fw - 18., ((fw - 18.) * 10. / 16.).floor());
+        let (cov_w, cov_h) = (fw - 16., ((fw - 16.) * 10. / 16.).floor());
         let mut cells: Vec<gpui::AnyElement> = vec![];
         for (n, f) in view.folders.iter().enumerate() {
             let target = f.path;
@@ -443,7 +445,7 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             let (hw, hh) = (((cov_w - 3.) / 2.).floor(), ((cov_h - 3.) / 2.).floor());
             let names: Vec<&str> = f.covers.iter().take(4).map(|&c| st.shots[c].name.as_str()).collect();
             let covers = match names.as_slice() {
-                [a] => div().child(thumb(st, a, cov_w, cov_h, 0.)),
+                [a] => div().child(thumb(st, a, cov_w, cov_h, R_SM)),
                 [a, b] => div().flex().gap(px(3.)).child(thumb(st, a, hw, cov_h, 0.)).child(thumb(st, b, hw, cov_h, 0.)),
                 [a, b, c] => div().flex().gap(px(3.)).child(thumb(st, a, hw, cov_h, 0.)).child(div().flex().flex_col().gap(px(3.)).child(thumb(st, b, hw, hh, 0.)).child(thumb(st, c, hw, hh, 0.))),
                 [a, b, c, d, ..] => div()
@@ -466,10 +468,8 @@ pub fn render(shell: &mut Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .p(px(8.))
                     .rounded(px(R_MD))
                     .bg(bg_panel())
-                    .border_1()
-                    .border_color(line())
                     .cursor_pointer()
-                    .hover(|s| s.border_color(line_accent()))
+                    .hover(|s| s.bg(bg_hover()))
                     .child(div().w(px(cov_w)).h(px(cov_h)).rounded(px(R_SM)).overflow_hidden().bg(bg_void()).child(covers))
                     .child(
                         div()

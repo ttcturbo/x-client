@@ -5,7 +5,7 @@
 use crate::data::format_playtime;
 use crate::input::{InputEvent, TextInput};
 use crate::shell::{Page, Shell};
-use crate::theme::*;
+use crate::home_theme::*;
 use crate::ui::{BODY, DISPLAY, rem};
 use base64::Engine;
 use gpui::{AnyElement, Context, Entity, FontWeight, ImageFormat, IntoElement, SharedString, canvas, div, img, prelude::*, relative, rgba};

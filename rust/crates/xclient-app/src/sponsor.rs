@@ -4,7 +4,7 @@
 //! shows offline. No feed, a bad feed or a missing image shows nothing.
 
 use crate::shell::Shell;
-use crate::theme::*;
+use crate::home_theme::*;
 use crate::ui::rem;
 use gpui::{Context, FontWeight, IntoElement, SharedString, div, img, prelude::*};
 use serde_json::Value;
