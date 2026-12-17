@@ -48,7 +48,7 @@
     "@vitejs/plugin-react": "^6.0.3",
     "concurrently": "^9.2.1",
     "electron": "^37.2.0",
-    "electron-builder": "^26.0.12",
+    "electron-builder": "^26.18.0",
     "oxlint": "^1.71.0",
     "png-to-ico": "^2.1.8",
     "typescript": "~6.0.2",
